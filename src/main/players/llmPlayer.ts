@@ -1,0 +1,154 @@
+// A model in a seat. The route (CLI or API) is behind LlmBackend; this class decides what the
+// model is told and when, which is the same whatever the route.
+
+import type { Color, InfoLevel, SeatSpec } from '@shared/types'
+import { findMove } from '../core/reading'
+import {
+  retryMessage,
+  sideChatPreamble,
+  systemPrompt,
+  turnMessage,
+  moveListText
+} from '../core/prompts'
+import type {
+  ChatAnswer,
+  ChatMode,
+  LlmBackend,
+  LlmSession,
+  Player,
+  PlayerAnswer,
+  TranscriptEntry,
+  TurnRequest
+} from './types'
+
+export class LlmPlayer implements Player {
+  private readonly level: InfoLevel
+  private readonly system: string
+  /** The game's own conversation, in blind mode. The other modes ask a fresh question each move. */
+  private session: LlmSession | null = null
+  /** How many of the game's moves the game session has been told about. */
+  private told = 0
+  private side: LlmSession | null = null
+  /** How many of the game's moves the side conversation knows about. */
+  private sideTold = 0
+  private readonly adminNotes: string[] = []
+  private readonly log: TranscriptEntry[] = []
+
+  constructor(
+    readonly seat: SeatSpec,
+    private readonly color: Color,
+    private readonly backend: LlmBackend,
+    options: { commentary: boolean },
+    private readonly now: () => number = Date.now
+  ) {
+    this.level = seat.infoLevel ?? 'board'
+    this.system = systemPrompt({
+      color,
+      infoLevel: this.level,
+      commentary: options.commentary
+    })
+  }
+
+  private record(from: TranscriptEntry['from'], kind: TranscriptEntry['kind'], text: string): void {
+    this.log.push({ at: this.now(), from, kind, text })
+  }
+
+  transcript(): TranscriptEntry[] {
+    return [...this.log]
+  }
+
+  private facts(turn: TurnRequest, alreadyTold: number): Parameters<typeof turnMessage>[1] {
+    return {
+      color: this.color,
+      fen: turn.fen,
+      customStartFen: turn.customStartFen,
+      moves: turn.moves,
+      alreadyTold,
+      legalSan: turn.legal.map((m) => m.san),
+      adminNotes: this.adminNotes
+    }
+  }
+
+  async requestMove(turn: TurnRequest, signal: AbortSignal): Promise<PlayerAnswer> {
+    let session: LlmSession
+    let message: string
+    if (this.level === 'blind') {
+      session = this.session ??= this.backend.openSession({ system: this.system, persist: true })
+      message = turn.retry
+        ? retryMessage(this.level, turn.retry)
+        : turnMessage(this.level, this.facts(turn, this.told))
+    } else {
+      // Nothing is remembered between moves, so a retry has to restate the whole turn.
+      session = this.backend.openSession({ system: this.system, persist: false })
+      message = turnMessage(this.level, this.facts(turn, 0))
+      if (turn.retry) message += '\n\n' + retryMessage(this.level, turn.retry)
+    }
+
+    this.record('app', turn.retry ? 'retry' : 'turn', message)
+    const reply = await session.send(message, signal)
+    this.record('model', 'reply', reply.text)
+    // Counted only once the message has gone, so a cancelled request is told again in full.
+    if (this.level === 'blind') this.told = turn.moves.length
+
+    const found = findMove(reply.text)
+    return {
+      moveText: found.moveText,
+      rawReply: reply.text,
+      comment: found.comment,
+      reasoningSummary: reply.reasoningSummary,
+      usage: reply.usage,
+      costUsd: reply.costUsd,
+      durationMs: reply.durationMs,
+      toolUse: reply.toolUse
+    }
+  }
+
+  async chat(
+    message: string,
+    mode: ChatMode,
+    turn: TurnRequest,
+    signal?: AbortSignal
+  ): Promise<ChatAnswer> {
+    if (mode === 'game') {
+      this.record('admin', 'game-chat', message)
+      if (this.level !== 'blind' || !this.session) {
+        // No conversation to speak into yet: the note rides along with every later move.
+        this.adminNotes.push(message)
+        return { text: '', queued: true }
+      }
+      const reply = await this.session.send(
+        `Message from the game's organiser. This is not a request for a move: answer briefly and do not give a move.\n\n${message}`,
+        signal
+      )
+      this.record('model', 'game-chat', reply.text)
+      return reply
+    }
+
+    let text = message
+    if (!this.side) {
+      if (this.level === 'blind' && this.session) {
+        // The copy already knows everything the game session knows.
+        this.side = this.session.fork()
+        this.sideTold = this.told
+        text = `This is a side conversation with the game's organiser. It is not part of the game: do not give a move unless asked.\n\n${message}`
+      } else {
+        this.side = this.backend.openSession({ system: this.system, persist: true })
+        this.sideTold = turn.moves.length
+        text = `${sideChatPreamble(this.color, this.facts(turn, 0))}\n\n${message}`
+      }
+    } else if (turn.moves.length > this.sideTold) {
+      const since = moveListText(turn.moves.slice(this.sideTold))
+      this.sideTold = turn.moves.length
+      text = `Since we last spoke these moves were played: ${since}\n\n${message}`
+    }
+    this.record('admin', 'side-chat', message)
+    const reply = await this.side.send(text, signal)
+    this.record('model', 'side-chat', reply.text)
+    return reply
+  }
+
+  async dispose(): Promise<void> {
+    this.session = null
+    this.side = null
+  }
+}

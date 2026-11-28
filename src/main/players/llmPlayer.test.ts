@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest'
+import { START_FEN, type MoveRecord } from '@shared/types'
+import { legalMoves, playLine } from '../core/rules'
+import { LlmPlayer } from './llmPlayer'
+import type { TurnRequest } from './types'
+import { ScriptedBackend, modelSeat } from '../testing/fakes'
+
+function turn(sans: string[], over: Partial<TurnRequest> = {}): TurnRequest {
+  let fen = START_FEN
+  const moves: MoveRecord[] = playLine(START_FEN, sans).map((move, index) => {
+    const record: MoveRecord = {
+      ply: index + 1,
+      color: index % 2 === 0 ? 'w' : 'b',
+      san: move.san,
+      uci: move.uci,
+      fenBefore: fen,
+      fenAfter: move.fenAfter,
+      legal: true,
+      source: 'player',
+      attempts: []
+    }
+    fen = move.fenAfter
+    return record
+  })
+  return { color: sans.length % 2 === 0 ? 'w' : 'b', fen, moves, legal: legalMoves(fen), ...over }
+}
+
+const signal = new AbortController().signal
+
+describe('a blind player', () => {
+  it('keeps one conversation and is told only what is new', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4', 'MOVE: Nf3'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+
+    const first = await player.requestMove(turn([]), signal)
+    expect(first.moveText).toBe('e4')
+    await player.requestMove(turn(['e4', 'e5']), signal)
+
+    expect(backend.sent.map((s) => s.session)).toEqual([1, 1])
+    expect(backend.sent[0].persist).toBe(true)
+    expect(backend.sent[0].message).toContain('The game begins.')
+    expect(backend.sent[1].message).toBe('Black played e5.\n\nYou are White. It is your move.')
+  })
+
+  it('sends only the refusal on a retry, with no position in it', async () => {
+    const backend = new ScriptedBackend(['MOVE: Qh5', 'MOVE: e4'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+    await player.requestMove(turn([], { retry: { moveText: 'Qh5' } }), signal)
+    expect(backend.sent[1].session).toBe(1)
+    expect(backend.sent[1].message).toContain('Qh5 is not a legal move.')
+    expect(backend.sent[1].message).not.toContain('/')
+  })
+
+  it('tells the news again in full if the request never went', async () => {
+    const backend = new ScriptedBackend([new Error('network down'), 'MOVE: e4'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await expect(player.requestMove(turn([]), signal)).rejects.toThrow('network down')
+    await player.requestMove(turn([]), signal)
+    expect(backend.sent[1].message).toContain('The game begins.')
+  })
+})
+
+describe('a player shown the board', () => {
+  it('asks a fresh question each move, with the whole position in it', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4', 'MOVE: Nf3'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+    await player.requestMove(turn(['e4', 'e5']), signal)
+    expect(backend.sent.map((s) => s.session)).toEqual([1, 2])
+    expect(backend.sent[1].persist).toBe(false)
+    expect(backend.sent[1].message).toContain('Moves so far: 1. e4 e5')
+    expect(backend.sent[1].message).toContain('Position (FEN):')
+  })
+
+  it('restates the turn on a retry, since nothing is remembered', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'moves' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([], { retry: { moveText: 'Qh5' } }), signal)
+    expect(backend.sent[0].message).toContain('No moves have been played yet.')
+    expect(backend.sent[0].message).toContain('Qh5 is not a legal move in this position.')
+  })
+
+  it('passes on the reasoning line and what the call used', async () => {
+    const backend = new ScriptedBackend(['WHY: Controls the centre.\nMOVE: e4'])
+    const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: true })
+    const answer = await player.requestMove(turn([]), signal)
+    expect(answer).toMatchObject({
+      moveText: 'e4',
+      comment: 'Controls the centre.',
+      costUsd: 0.001
+    })
+    expect(backend.sent[0].system).toContain('WHY:')
+  })
+})
+
+describe('talking to a player', () => {
+  it('runs a side chat on a copy of a blind player’s conversation', async () => {
+    const backend = new ScriptedBackend([
+      'MOVE: e4',
+      'I chose it to control the centre.',
+      'Yes.',
+      'MOVE: Nf3'
+    ])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+
+    const reply = await player.chat('Why e4?', 'side', turn(['e4']))
+    expect(reply.text).toBe('I chose it to control the centre.')
+    await player.chat('Sure?', 'side', turn(['e4']))
+    await player.requestMove(turn(['e4', 'e5']), signal)
+
+    // Session 2 is the copy; the game went on in session 1 and never saw the chat.
+    expect(backend.sent.map((s) => s.session)).toEqual([1, 2, 2, 1])
+    expect(backend.sent[1].forkedFrom).toBe(1)
+    expect(backend.sent[3].message).toBe('Black played e5.\n\nYou are White. It is your move.')
+  })
+
+  it('tells the side chat what has been played since it last spoke', async () => {
+    const backend = new ScriptedBackend(['a', 'b'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    await player.chat('Hello', 'side', turn(['e4']))
+    await player.chat('And now?', 'side', turn(['e4', 'e5', 'Nf3']))
+    expect(backend.sent[0].message).toContain('This is a side conversation')
+    expect(backend.sent[0].message).toContain('Moves so far: 1. e4')
+    expect(backend.sent[1].message).toContain(
+      'Since we last spoke these moves were played: 1... e5 2. Nf3'
+    )
+  })
+
+  it('speaks into a blind player’s own game when asked to', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4', 'Understood.'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+    const reply = await player.chat('Play faster.', 'game', turn(['e4']))
+    expect(reply.text).toBe('Understood.')
+    expect(backend.sent[1].session).toBe(1)
+    expect(backend.sent[1].message).toContain('not a request for a move')
+  })
+
+  it('queues an in-game note for a player with no conversation, and shows it every turn', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    const reply = await player.chat('Play faster.', 'game', turn([]))
+    expect(reply.queued).toBe(true)
+    await player.requestMove(turn([]), signal)
+    expect(backend.sent[0].message).toContain('Note from the organiser: Play faster.')
+  })
+
+  it('keeps a transcript of everything said', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4'])
+    const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: false }, () => 1000)
+    await player.requestMove(turn([]), signal)
+    expect(player.transcript().map((t) => `${t.from}:${t.kind}`)).toEqual([
+      'app:turn',
+      'model:reply'
+    ])
+  })
+})
