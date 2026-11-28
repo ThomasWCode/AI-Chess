@@ -173,6 +173,19 @@ try {
     await page.getByRole('button', { name: 'Play one move' }).waitFor()
   })
 
+  await check('a model can be talked to aside, without touching its game', async () => {
+    await page.getByRole('button', { name: 'Talk' }).first().click()
+    await page.getByRole('textbox', { name: /Message to/ }).fill('Why that move?')
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.waitForSelector('.chat-line[data-from="model"]')
+    if (!(await text('.chat-line[data-from="model"]')).includes('A scripted reply')) {
+      throw new Error('the reply is not shown')
+    }
+    await page.getByRole('button', { name: 'Back to the moves' }).click()
+    if ((await page.locator('.sheet-move').count()) !== 1)
+      throw new Error('the moves did not come back')
+  })
+
   await check('the admin can move a piece against the rules', async () => {
     await page.getByRole('button', { name: 'Move for Black' }).click()
     await clickSquare('b8')
@@ -241,6 +254,53 @@ try {
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
     if (rows !== 3) throw new Error(`expected three games left, found ${rows}`)
+  })
+
+  // A series: two competitors, two games, played without anyone watching.
+  const series = await page.evaluate(
+    (competitors) =>
+      window.api.startSeries({
+        name: 'End-to-end series',
+        competitors,
+        gamesPerPairing: 2,
+        illegalRetries: 1,
+        commentary: false,
+        maxPlies: 6
+      }),
+    [scripted(''), { route: 'random' }]
+  )
+  if (!series.ok) throw new Error(`the series did not start: ${series.error}`)
+
+  await check('a series plays its games and keeps the score', async () => {
+    await page.getByRole('button', { name: 'Series', exact: true }).click()
+    await page.getByRole('button', { name: 'End-to-end series' }).click()
+    await page.waitForFunction(
+      () => document.querySelector('.series-status')?.getAttribute('data-status') === 'finished',
+      null,
+      { timeout: 30000 }
+    )
+    if (!(await text('.series-status')).includes('2 of 2 games played')) {
+      throw new Error('the series does not say both games were played')
+    }
+    // Two competitors in the standings, two games in the list.
+    if ((await page.locator('.series-table').first().locator('tbody tr').count()) !== 2) {
+      throw new Error('the standings do not list both competitors')
+    }
+    if ((await page.locator('.series-table').nth(1).locator('tbody tr').count()) !== 2) {
+      throw new Error('the games are not listed')
+    }
+  })
+
+  await check('a game of a series opens for replay, and the form for a new one opens', async () => {
+    await page.locator('.series-table').nth(1).locator('tbody tr').first().click()
+    await page.getByRole('button', { name: 'Back to the library' }).click()
+    // Coming back to Series shows the list of them again.
+    await page.getByRole('button', { name: 'Series', exact: true }).click()
+    await page.getByRole('button', { name: 'New series' }).click()
+    await page.getByRole('button', { name: 'Add a competitor' }).click()
+    if ((await page.locator('.series-seat').count()) !== 3)
+      throw new Error('a third competitor was not added')
+    await page.getByRole('button', { name: 'Cancel' }).click()
   })
 
   // The engine is downloaded separately, so these run only where it is installed.
