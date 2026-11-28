@@ -116,7 +116,6 @@ try {
 
   await check('clicking a move shows that position and what the model wrote', async () => {
     await page.locator('.sheet-move').first().click()
-    await page.waitForSelector('.game-back-live')
     // The board slides its pieces to the earlier position; a piece on a3 means it has got there.
     await page.waitForFunction(() =>
       [...document.querySelectorAll('.board piece')].some((piece) => piece.cgKey === 'a3')
@@ -126,8 +125,21 @@ try {
     }
   })
 
+  await check('the step buttons and the arrow keys walk through the moves', async () => {
+    const shown = () => page.locator('.sheet-move[aria-current]').innerText()
+    await page.getByRole('button', { name: 'End', exact: true }).click()
+    const last = await shown()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    if ((await shown()) === last) throw new Error('Back did not move')
+    await page.keyboard.press('ArrowRight')
+    if ((await shown()) !== last) throw new Error('the right arrow did not move forward')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    if ((await page.locator('.sheet-move[aria-current]').count()) !== 0) {
+      throw new Error('Start did not go to the starting position')
+    }
+  })
+
   // A second game: let the illegal move stand.
-  await page.getByRole('button', { name: /Back to the latest/ }).click()
   await page.getByRole('button', { name: 'New game' }).click()
   const second = await start({ white: scripted('Qh5'), black: scripted(''), maxPlies: 2 })
   if (!second.ok) throw new Error(`the second game did not start: ${second.error}`)
@@ -210,6 +222,69 @@ try {
     if ((await text('.sheet-move')) !== 'e4') throw new Error('the move is not on the sheet')
     if ((await page.locator('.sheet-move').count()) !== 2) throw new Error('the reply is missing')
   })
+
+  // The library: every game played above is there.
+  await check('the library lists the games, and one opens for replay', async () => {
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
+    await page.waitForSelector('.library-table')
+    const rows = await page.locator('.library-table tbody tr').count()
+    if (rows !== 4) throw new Error(`expected four games in the library, found ${rows}`)
+    await page.locator('.library-table tbody tr').first().click()
+    await page.getByRole('button', { name: 'Back to the library' }).waitFor()
+    if ((await page.locator('.sheet-move').count()) !== 2)
+      throw new Error('the replay has no moves')
+  })
+
+  await check('a game can be deleted from the library', async () => {
+    await page.getByRole('button', { name: 'Delete…' }).click()
+    await page.getByRole('button', { name: 'Delete this game for good' }).click()
+    await page.waitForSelector('.library-table')
+    const rows = await page.locator('.library-table tbody tr').count()
+    if (rows !== 3) throw new Error(`expected three games left, found ${rows}`)
+  })
+
+  // The engine is downloaded separately, so these run only where it is installed.
+  const routes = await page.evaluate(() => window.api.getRouteStatus())
+  if (routes.engine.found) {
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await page.getByRole('button', { name: 'New game' }).click()
+    const fifth = await start({
+      white: { route: 'stockfish', elo: routes.engine.eloMin, moveTimeMs: 100 },
+      black: scripted(''),
+      maxPlies: 8
+    })
+    if (!fifth.ok) throw new Error(`the engine game did not start: ${fifth.error}`)
+    await page.reload()
+    await page.waitForSelector('.game')
+
+    await check('the engine plays, and judges every move', async () => {
+      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 30000 })
+      // The verdicts arrive a little after the moves.
+      await page.waitForFunction(
+        () => document.querySelector('.evalbar-label')?.textContent !== '',
+        null,
+        {
+          timeout: 30000
+        }
+      )
+      await page.waitForSelector('.evalgraph')
+      await page.locator('.sheet-move').nth(1).click()
+      await page.waitForSelector('.detail-verdict')
+      if (!(await text('.plate-facts')).includes('Accuracy'))
+        throw new Error('no accuracy is shown')
+    })
+
+    await check('the engine’s view can be hidden', async () => {
+      await page.getByRole('button', { name: 'Engine', exact: true }).click()
+      if ((await page.locator('.evalbar, .evalgraph, .detail-verdict').count()) !== 0) {
+        throw new Error('the engine’s view is still showing')
+      }
+      await page.getByRole('button', { name: 'Engine', exact: true }).click()
+      await page.waitForSelector('.evalbar')
+    })
+  } else {
+    console.log('skip the engine checks: no engine is installed (npm run engine)')
+  }
 } finally {
   await app.close()
 }
