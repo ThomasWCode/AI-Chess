@@ -138,7 +138,7 @@ describe('talking to a player', () => {
     expect(backend.sent[0].message).toContain('This is a side conversation')
     expect(backend.sent[0].message).toContain('Moves so far: 1. e4')
     expect(backend.sent[1].message).toContain(
-      'Since we last spoke these moves were played: 1... e5 2. Nf3'
+      'These moves have been played since you were last told the position: 1... e5 2. Nf3'
     )
   })
 
@@ -209,5 +209,21 @@ describe('one thing at a time in a blind player’s conversation', () => {
     release()
     await Promise.all([chat, move])
     expect(order).toEqual(['chat sent', 'chat answered', 'move sent', 'move answered'])
+  })
+})
+
+describe('a side chat begun after the opponent has moved', () => {
+  it('tells a blind player’s copy the move it has not been told yet', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4', 'It challenges the centre.'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+    // Black has replied e5, but White's conversation has not been told: it is not its turn yet.
+    await player.chat('What do you make of the reply?', 'side', turn(['e4', 'e5']))
+    expect(backend.sent[1].forkedFrom).toBe(1)
+    expect(backend.sent[1].message).toContain(
+      'These moves have been played since you were last told the position: 1. e4 e5'
+    )
   })
 })

@@ -19,12 +19,13 @@ function tidy(token: string): string {
   return (
     token
       .trim()
-      // Markdown and quotes around the move.
-      .replace(/^[`*_"'([{<\s]+|[`*_"')\]}>\s]+$/g, '')
+      // Markdown and quotes in front of the move.
+      .replace(/^[`*_"'([{<\s]+/, '')
       // A move number in front: `12.` or `12...`.
       .replace(/^\d+\s*\.+\s*/, '')
-      // Annotations and sentence punctuation behind.
-      .replace(/[!?.,;:]+$/g, '')
+      // Behind it, in any order and any mix: closing Markdown and quotes, annotations and
+      // sentence punctuation. Taken together, so `**Nf3**.` loses the stars as well as the stop.
+      .replace(/[`*_"')\]}>\s!?.,;:]+$/, '')
       .trim()
   )
 }

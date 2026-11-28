@@ -224,3 +224,22 @@ describe('fixes found in review', () => {
     expect(pgn.trim().endsWith('17... Nf6 18. Nc3 1/2-1/2')).toBe(true)
   })
 })
+
+describe('a crash between writing a game file and updating the index', () => {
+  it('does not mark a game that finished as abandoned', async () => {
+    const s = store()
+    const runner = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    const final = runner.snapshot()
+    // The index still holds the game as running; the file then gets the finished game.
+    s.saveGame(
+      { ...final, status: 'running', result: undefined, termination: undefined },
+      runner.transcripts()
+    )
+    const path = join(s.gamesDir, `${fileStem(final)}.json`)
+    writeFileSync(path, JSON.stringify({ version: 1, game: final, transcripts: { w: [], b: [] } }))
+
+    expect(s.closeAbandoned()).toBe(0)
+    expect(s.loadGame(runner.id)?.game).toMatchObject({ status: 'finished', result: '0-1' })
+    expect(s.listGames()[0]).toMatchObject({ status: 'finished', result: '0-1', rated: true })
+  })
+})

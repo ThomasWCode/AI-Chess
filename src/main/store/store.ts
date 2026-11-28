@@ -307,11 +307,19 @@ export class Store {
   /** Games left "running" by a crash or a closed window can never continue: mark them stopped. */
   closeAbandoned(): number {
     const rows = this.db
-      .prepare("SELECT id FROM games WHERE status NOT IN ('finished', 'interrupted')")
-      .all() as { id: string }[]
-    for (const { id } of rows) {
+      .prepare("SELECT id, file FROM games WHERE status NOT IN ('finished', 'interrupted')")
+      .all() as { id: string; file: string }[]
+    let closed = 0
+    for (const { id, file } of rows) {
       const stored = this.loadGame(id)
       if (!stored) continue
+      if (stored.game.status === 'finished' || stored.game.status === 'interrupted') {
+        // The file is what counts, and it says the game ended: a crash came between writing
+        // it and updating this index. Bring the index up to date and leave the game alone.
+        this.index(stored.game, file, stored.seriesId)
+        continue
+      }
+      closed++
       stored.game.status = 'interrupted'
       stored.game.termination = 'aborted'
       stored.game.statusNote = 'The app closed while this game was being played.'
@@ -319,7 +327,7 @@ export class Store {
       stored.game.pendingIllegal = undefined
       this.saveGame(stored.game, stored.transcripts, stored.seriesId)
     }
-    return rows.length
+    return closed
   }
 
   // ---- settings -------------------------------------------------------------------------

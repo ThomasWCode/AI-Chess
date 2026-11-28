@@ -96,3 +96,17 @@ describe('readAsSquares', () => {
     expect(readAsSquares(START_FEN, 'banana')).toBeNull()
   })
 })
+
+describe('findMove with wrappers and punctuation together', () => {
+  it('strips closing Markdown or quotes that are followed by a full stop', () => {
+    expect(findMove('MOVE: **Nf3**.').moveText).toBe('Nf3')
+    expect(findMove('MOVE: "Nf3".').moveText).toBe('Nf3')
+    expect(findMove('MOVE: `e8=Q`!').moveText).toBe('e8=Q')
+    expect(findMove('MOVE: **12. Rae1**.').moveText).toBe('Rae1')
+  })
+
+  it('keeps check and mate marks', () => {
+    expect(findMove('MOVE: **Qh4#**.').moveText).toBe('Qh4#')
+    expect(findMove('MOVE: Bb5+!').moveText).toBe('Bb5+')
+  })
+})

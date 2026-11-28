@@ -141,23 +141,29 @@ export class LlmPlayer implements Player {
       return reply
     }
 
-    let text = message
+    const parts: string[] = []
     if (!this.side) {
       if (this.level === 'blind' && this.session) {
-        // The copy already knows everything the game session knows.
+        // The copy knows what the game session knows, which is the game up to this player's
+        // last turn: a move played since then has not been told to it yet.
         this.side = this.session.fork()
         this.sideTold = this.told
-        text = `This is a side conversation with the game's organiser. It is not part of the game: do not give a move unless asked.\n\n${message}`
+        parts.push(
+          "This is a side conversation with the game's organiser. It is not part of the game: do not give a move unless asked."
+        )
       } else {
         this.side = this.backend.openSession({ system: this.system, persist: true })
         this.sideTold = turn.moves.length
-        text = `${sideChatPreamble(this.color, this.facts(turn, 0))}\n\n${message}`
+        parts.push(sideChatPreamble(this.color, this.facts(turn, 0)))
       }
-    } else if (turn.moves.length > this.sideTold) {
+    }
+    if (turn.moves.length > this.sideTold) {
       const since = moveListText(turn.moves.slice(this.sideTold))
       this.sideTold = turn.moves.length
-      text = `Since we last spoke these moves were played: ${since}\n\n${message}`
+      parts.push(`These moves have been played since you were last told the position: ${since}`)
     }
+    parts.push(message)
+    const text = parts.join('\n\n')
     this.record('admin', 'side-chat', message)
     const reply = await this.side.send(text, signal)
     this.record('model', 'side-chat', reply.text)
