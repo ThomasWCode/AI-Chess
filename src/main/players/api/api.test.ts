@@ -169,6 +169,12 @@ describe('the Anthropic API', () => {
     expect(requests[0]).not.toHaveProperty('output_config')
     expect(requests[0]).not.toHaveProperty('cache_control')
     expect(isPreAdaptive('claude-opus-4-6')).toBe(false)
+    // The first Claude 4 models are named with a date and no minor version.
+    expect(isPreAdaptive('claude-opus-4-20250514')).toBe(true)
+    expect(isPreAdaptive('claude-sonnet-4-20250514')).toBe(true)
+    expect(isPreAdaptive('claude-opus-4-1-20250805')).toBe(true)
+    expect(isPreAdaptive('claude-opus-4-8')).toBe(false)
+    expect(isPreAdaptive('claude-haiku-5-5')).toBe(false)
   })
 
   it('stops, without another model stepping in, when the model declines', async () => {

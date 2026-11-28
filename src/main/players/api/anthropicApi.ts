@@ -26,9 +26,15 @@ export interface AnthropicApiOptions {
   prices?: PriceRow[]
 }
 
-/** Claude 4.5 and older take a thinking budget instead of adaptive thinking, and no effort setting. */
+/**
+ * Claude 4.5 and older take a thinking budget instead of adaptive thinking, and no effort
+ * setting. The first Claude 4 models are named with a date and no minor version, such as
+ * `claude-opus-4-20250514`.
+ */
 export function isPreAdaptive(model: string): boolean {
-  return /claude-(?:haiku|sonnet|opus)-4-5|claude-(?:opus|sonnet)-4-[01]\b|claude-3/.test(model)
+  return /claude-(?:haiku|sonnet|opus)-4-5|claude-(?:opus|sonnet)-4-(?:[01]\b|\d{8})|claude-3/.test(
+    model
+  )
 }
 
 function retryAfterMs(error: InstanceType<typeof Anthropic.APIError>): number | undefined {
