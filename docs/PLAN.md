@@ -13,25 +13,25 @@ A Windows desktop app that makes AI models play chess against each other, with a
 
 Both CLIs were probed with a real two-move exchange each. Versions: `claude` 2.1.332, `codex-cli` 0.165.0.
 
-| | Claude | Codex |
-|---|---|---|
-| Command shape | `claude -p --safe-mode --tools "" --system-prompt … --model … --effort … --output-format json` | `codex exec --skip-git-repo-check --ignore-user-config --ignore-rules -s read-only --disable shell_tool --disable unified_exec … -m … -c model_reasoning_effort=… --json` |
-| Time per move (cheapest model, low effort) | 0.9 to 1.2 s | 3.5 to 4.5 s |
-| Wrapper prompt added by the CLI | about 1,100 tokens | about 12,900 tokens |
-| Resume a session | works (`--resume <id>`) | works (`codex exec resume <id>`), and it recalled the moves |
-| Returns | move text, session id, token usage, duration | move text, thread id, token usage |
-| Model and effort list | aliases (`fable`, `opus`, `sonnet`, `haiku`); efforts low to max | `codex debug models` returns the catalogue as JSON: 10 models, each with its own effort list |
+|                                            | Claude                                                                                         | Codex                                                                                                                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command shape                              | `claude -p --safe-mode --tools "" --system-prompt … --model … --effort … --output-format json` | `codex exec --skip-git-repo-check --ignore-user-config --ignore-rules -s read-only --disable shell_tool --disable unified_exec … -m … -c model_reasoning_effort=… --json` |
+| Time per move (cheapest model, low effort) | 0.9 to 1.2 s                                                                                   | 3.5 to 4.5 s                                                                                                                                                              |
+| Wrapper prompt added by the CLI            | about 1,100 tokens                                                                             | about 12,900 tokens                                                                                                                                                       |
+| Resume a session                           | works (`--resume <id>`)                                                                        | works (`codex exec resume <id>`), and it recalled the moves                                                                                                               |
+| Returns                                    | move text, session id, token usage, duration                                                   | move text, thread id, token usage                                                                                                                                         |
+| Model and effort list                      | aliases (`fable`, `opus`, `sonnet`, `haiku`); efforts low to max                               | `codex debug models` returns the catalogue as JSON: 10 models, each with its own effort list                                                                              |
 
 Both API keys were then probed the same way, through the official TypeScript SDKs (`@anthropic-ai/sdk`, `openai`).
 
-| | Anthropic API | OpenAI API |
-|---|---|---|
-| Call | `client.messages.create` with `system`, `output_config: { effort }` | `client.responses.create` with `instructions`, `reasoning: { effort }` |
-| Key | valid | valid |
-| Time per move (cheapest model, low effort) | 0.6 to 0.75 s | 2.0 to 3.2 s |
-| Prompt tokens for the first move | 55 | 44 |
-| Carrying the game forward | the app resends the conversation each turn | `previous_response_id` continues it on OpenAI's side |
-| Models the key can see | 14, all Claude chat models | 103, of which most are audio, image and realtime models |
+|                                            | Anthropic API                                                       | OpenAI API                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Call                                       | `client.messages.create` with `system`, `output_config: { effort }` | `client.responses.create` with `instructions`, `reasoning: { effort }` |
+| Key                                        | valid                                                               | valid                                                                  |
+| Time per move (cheapest model, low effort) | 0.6 to 0.75 s                                                       | 2.0 to 3.2 s                                                           |
+| Prompt tokens for the first move           | 55                                                                  | 44                                                                     |
+| Carrying the game forward                  | the app resends the conversation each turn                          | `previous_response_id` continues it on OpenAI's side                   |
+| Models the key can see                     | 14, all Claude chat models                                          | 103, of which most are audio, image and realtime models                |
 
 - **The API route is the level one:** both sides get the same short system prompt and nothing else, against about 1,100 and 12,900 wrapper tokens on the CLIs.
 - **More models than the CLIs offer:** the OpenAI key lists older families (GPT-4.1, GPT-5.x) that the Codex CLI's catalogue of 10 does not, and the Anthropic key lists older Claude versions.
@@ -135,20 +135,20 @@ Renderer (React)                    Main process (Node)
 
 Times are rough estimates of agent working time, not measured.
 
-| # | Stage | Estimate |
-|---|---|---|
-| 0 | Repo, Electron + Vite scaffold, lint, tests, CI | 1 h |
-| 1 | Game core: rules wrapper, the two CLI players and the two API players, key loading, move parsing, all four information levels, illegal-move policy, per-move cost, a full game from the command line; settle the untested items above and measure cost at high effort | 5 h |
-| 2 | SQLite store and schema | 1.5 h |
-| 3 | UI: setup screen with the CLI or API choice per seat, live board, admin controls (pause, step, force, adjudicate) | 3 h |
-| 4 | Stockfish: analysis, eval bar, move labels, Stockfish and random-bot opponents | 2 h |
-| 5 | Game library, replay, eval graph, PGN export and import | 1.5 h |
-| 6 | Chat: side chat on a forked session, in-game messages | 1.5 h |
-| 7 | Series and tournaments, queue that survives a restart, limit handling, cost estimate and budget caps | 3 h |
-| 8 | Ratings and stats screens, cost totals | 2.5 h |
-| 9 | Human seat, opening set, custom start positions | 1.5 h |
-| 10 | Packaging to an installer, README, polish | 1.5 h |
-| | **Total** | **about 24 h** |
+| #   | Stage                                                                                                                                                                                                                                                                 | Estimate       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| 0   | Repo, Electron + Vite scaffold, lint, tests, CI                                                                                                                                                                                                                       | 1 h            |
+| 1   | Game core: rules wrapper, the two CLI players and the two API players, key loading, move parsing, all four information levels, illegal-move policy, per-move cost, a full game from the command line; settle the untested items above and measure cost at high effort | 5 h            |
+| 2   | SQLite store and schema                                                                                                                                                                                                                                               | 1.5 h          |
+| 3   | UI: setup screen with the CLI or API choice per seat, live board, admin controls (pause, step, force, adjudicate)                                                                                                                                                     | 3 h            |
+| 4   | Stockfish: analysis, eval bar, move labels, Stockfish and random-bot opponents                                                                                                                                                                                        | 2 h            |
+| 5   | Game library, replay, eval graph, PGN export and import                                                                                                                                                                                                               | 1.5 h          |
+| 6   | Chat: side chat on a forked session, in-game messages                                                                                                                                                                                                                 | 1.5 h          |
+| 7   | Series and tournaments, queue that survives a restart, limit handling, cost estimate and budget caps                                                                                                                                                                  | 3 h            |
+| 8   | Ratings and stats screens, cost totals                                                                                                                                                                                                                                | 2.5 h          |
+| 9   | Human seat, opening set, custom start positions                                                                                                                                                                                                                       | 1.5 h          |
+| 10  | Packaging to an installer, README, polish                                                                                                                                                                                                                             | 1.5 h          |
+|     | **Total**                                                                                                                                                                                                                                                             | **about 24 h** |
 
 - **First playable game with a board:** end of stage 3.
 - **Stage 1 is the risk:** everything untested is settled there before any UI is built.

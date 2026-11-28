@@ -1,0 +1,121 @@
+/*
+ * The look: a tournament hall. A vinyl roll-up board in green and buff, boxwood for
+ * what is active, a clock's red for what needs the arbiter. One typeface, Archivo,
+ * using its width axis: wide for names and results, normal for everything else.
+ */
+:root {
+  color-scheme: light dark;
+
+  --hall: #eef1ee;
+  --table: #ffffff;
+  --felt: #e3e8e4;
+  --rule: #c9d2cc;
+  --ink: #14232b;
+  --ink-soft: #55666e;
+  --boxwood: #8a5a12;
+  --boxwood-ink: #ffffff;
+
+  --square-light: #e9e2c8;
+  --square-dark: #5f8a6b;
+
+  --flag: #b93a26;
+  --hold: #9a6a08;
+  --sound: #2f7d4f;
+
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.5rem;
+  --step-3: 2rem;
+
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --gap-6: 40px;
+
+  --corner: 6px;
+  --corner-board: 3px;
+
+  --font: 'Archivo Variable', 'Segoe UI', system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hall: #10181c;
+    --table: #18242a;
+    --felt: #213038;
+    --rule: #2e424c;
+    --ink: #e8eef0;
+    --ink-soft: #9db0b8;
+    --boxwood: #e0b863;
+    --boxwood-ink: #1a1405;
+
+    --flag: #ec6a52;
+    --hold: #e3a23a;
+    --sound: #6fbf8b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--hall);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--step-0);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--step-3);
+  font-weight: 640;
+  font-stretch: 112%;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--step-1);
+  font-weight: 620;
+  font-stretch: 108%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--boxwood);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
