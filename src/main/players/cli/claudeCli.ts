@@ -4,7 +4,8 @@
 // servers, so nothing of theirs reaches the game. --tools "" removes every tool.
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Usage } from '@shared/types'
 import {
   ProviderError,
@@ -88,7 +89,7 @@ class ClaudeCliSession implements LlmSession {
   }
 
   async send(message: string, signal?: AbortSignal): Promise<LlmReply> {
-    const { model, effort } = this.backend.options
+    const { model, effort, cwd } = this.backend.options
     const args = [
       '-p',
       '--safe-mode',
@@ -109,8 +110,12 @@ class ClaudeCliSession implements LlmSession {
     } else if (this.forkFrom) {
       args.push('--resume', this.forkFrom, '--fork-session')
     } else {
-      // The system prompt is recorded with the conversation on its first message and reused after.
-      args.push('--system-prompt', this.options.system)
+      // The system prompt is recorded with the conversation on its first message and reused
+      // after. It goes by file, so no argument ever holds more than one line of text.
+      const systemFile = join(cwd, 'system.md')
+      mkdirSync(cwd, { recursive: true })
+      writeFileSync(systemFile, this.options.system, 'utf8')
+      args.push('--system-prompt-file', systemFile)
       if (this.options.persist) {
         newId = randomUUID()
         args.push('--session-id', newId)

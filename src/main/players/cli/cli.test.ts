@@ -57,7 +57,11 @@ describe('the claude program', () => {
     expect(input).toBe('Your move.')
     expect(args).toContain('--safe-mode')
     expect(args[args.indexOf('--tools') + 1]).toBe('')
-    expect(args[args.indexOf('--system-prompt') + 1]).toBe('You play chess.')
+    // The system prompt goes by file, so no argument holds more than one line.
+    expect(readFileSync(args[args.indexOf('--system-prompt-file') + 1], 'utf8')).toBe(
+      'You play chess.'
+    )
+    expect(args).not.toContain('--system-prompt')
     expect(args[args.indexOf('--model') + 1]).toBe('haiku')
     expect(args[args.indexOf('--effort') + 1]).toBe('low')
     expect(args).toContain('--session-id')
@@ -78,7 +82,7 @@ describe('the claude program', () => {
     await session.send('one')
     await session.send('two')
     expect(calls[1].args[calls[1].args.indexOf('--resume') + 1]).toBe('session-1')
-    expect(calls[1].args).not.toContain('--system-prompt')
+    expect(calls[1].args).not.toContain('--system-prompt-file')
     expect(calls[1].args).toContain('--safe-mode')
   })
 

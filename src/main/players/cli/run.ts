@@ -1,6 +1,7 @@
 // Runs a command-line program once: text in on standard input, text out.
 
 import { spawn } from 'node:child_process'
+import { resolveLaunch, type Launch } from './launch'
 
 export interface RunResult {
   stdout: string
@@ -26,10 +27,17 @@ function abortError(): Error {
 export const run: Runner = (command, args, options) =>
   new Promise((resolve, reject) => {
     if (options.signal?.aborted) return reject(abortError())
-    const child = spawn(command, args, {
+    let launch: Launch
+    try {
+      launch = resolveLaunch(command, args)
+    } catch (error) {
+      return reject(error)
+    }
+    const child = spawn(launch.file, launch.args, {
       cwd: options.cwd,
       env: options.env ?? process.env,
       windowsHide: true,
+      windowsVerbatimArguments: launch.verbatim === true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
     let stdout = ''
