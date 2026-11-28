@@ -1,4 +1,4 @@
-import type { GameSnapshot, SeatState, Termination } from '@shared/types'
+import type { GameSnapshot, MoveClass, MoveEval, SeatState, Termination } from '@shared/types'
 
 /** `0:07`, `2:15`, `1:02:09`. */
 export function clock(ms: number): string {
@@ -47,7 +47,8 @@ const HOW_IT_ENDED: Record<Termination, string> = {
   'king-captured': 'by capturing the king',
   'admin-decision': 'by your decision',
   aborted: 'aborted',
-  error: 'stopped by an error'
+  error: 'stopped by an error',
+  unknown: ''
 }
 
 export function resultLine(game: GameSnapshot): string {
@@ -66,10 +67,37 @@ export function unratedReason(game: GameSnapshot): string | null {
   if (game.flags.illegalPlayed) return 'An illegal move was let stand.'
   if (game.flags.interfered) return "You spoke into a model's game."
   if (game.flags.adminAltered) return 'You changed the course of the game.'
+  if (game.flags.imported) return 'It was brought in from a PGN file.'
   return null
 }
 
 export function scoreWord(result: GameSnapshot['result']): string {
   if (result === '1/2-1/2') return '½–½'
   return result ? result.replace('-', '–') : '–'
+}
+
+/** `+1.3`, `-0.4`, `+M3` (White mates in three), `#` (the move was mate). */
+export function evalLabel(e: Pick<MoveEval, 'cp' | 'mate' | 'win'>): string {
+  if (e.mate !== undefined) {
+    if (e.mate === 0) return '#'
+    return `${e.mate > 0 ? '+' : '-'}M${Math.abs(e.mate)}`
+  }
+  if (e.cp === undefined) return e.win === 50 ? '0.0' : e.win > 50 ? '+' : '-'
+  const pawns = e.cp / 100
+  return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`
+}
+
+/** The mark chess writers put after a move: `?!` an inaccuracy, `?` a mistake, `??` a blunder. */
+export function classMark(c: MoveClass | undefined): string {
+  return c === 'blunder' ? '??' : c === 'mistake' ? '?' : c === 'inaccuracy' ? '?!' : ''
+}
+
+export function dateTime(ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 }
