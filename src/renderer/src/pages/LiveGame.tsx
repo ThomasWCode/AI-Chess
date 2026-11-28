@@ -611,6 +611,10 @@ export function LiveGame(props: {
           </div>
         ) : (
           <div className="controls-row">
+            {/* A game still being played can be opened from the library too, and must offer the way back. */}
+            {props.context === 'library' && (
+              <button onClick={props.onBack}>Back to the library</button>
+            )}
             {game.status === 'paused' ? (
               game.stepMode ? (
                 <>

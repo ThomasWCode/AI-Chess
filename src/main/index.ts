@@ -5,9 +5,9 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { channels, type Api, type AppInfo } from '@shared/ipc'
 import type { GameView } from '@shared/types'
-import { GameManager, toView } from './games'
+import { GameManager } from './games'
 import { toPgn } from './core/pgn'
-import { gameFromPgn, splitPgn } from './core/pgnImport'
+import { importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
 import { Catalog } from './players/catalog'
@@ -177,37 +177,15 @@ app.whenReady().then(() => {
       })
       if (chosen.canceled || !chosen.filePaths.length) return { ok: true, value: 0 }
       try {
-        const texts = splitPgn(readFileSync(chosen.filePaths[0], 'utf8'))
-        if (!texts.length) return { ok: false, error: 'That file holds no games.' }
-        let added = 0
-        for (const text of texts) {
-          store.saveGame(gameFromPgn(text), { w: [], b: [] })
-          added++
-        }
-        return { ok: true, value: added }
+        return { ok: true, value: importGames(store, readFileSync(chosen.filePaths[0], 'utf8')) }
       } catch (error) {
-        return {
-          ok: false,
-          error: `The file could not be read as PGN: ${error instanceof Error ? error.message : error}`
-        }
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
     },
     analyseGame: async (id) => {
-      const analyst = engines.analyst
-      if (!analyst) return { ok: false, error: 'No chess engine is installed.' }
-      if (games.active().some((view) => view.game.id === id)) {
-        return { ok: false, error: 'This game is still being played.' }
-      }
-      const stored = store.loadGame(id)
-      if (!stored) return { ok: false, error: 'That game is not in the library.' }
-      for (const move of stored.game.moves) {
-        // Longer than the look each move gets while a game is being played.
-        const verdict = await analyst.judge(move, { movetimeMs: 1200 })
-        if (verdict) move.eval = verdict
-        send(toView(stored.game))
-      }
-      store.saveGame(stored.game, stored.transcripts, stored.seriesId)
-      return { ok: true }
+      if (!engines.analyst) return { ok: false, error: 'No chess engine is installed.' }
+      // Longer than the look each move gets while a game is being played.
+      return reanalyse({ games, store, judge: engines.analyst, send }, id, { movetimeMs: 1200 })
     }
   })
 

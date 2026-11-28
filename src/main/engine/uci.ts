@@ -77,25 +77,40 @@ export class UciEngine {
     child.stdin.on('error', () => {})
   }
 
+  /** How long a program is given to say it is a UCI engine. */
+  static startTimeoutMs = 10_000
+
   /** Starts the engine and sets it up. Rejects if it does not answer as a UCI engine. */
   static async start(
     path: string,
-    options: Record<string, string | number | boolean> = {}
+    options: Record<string, string | number | boolean> = {},
+    /** Arguments for the program, for an engine that needs some. */
+    args: string[] = [],
+    /** Told about the process as it is started, before anything is known about it. */
+    onSpawn?: (child: ChildProcessWithoutNullStreams) => void
   ): Promise<UciEngine> {
-    const child = spawn(path, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(path, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    onSpawn?.(child)
     const engine = new UciEngine(child)
-    const intro: string[] = []
-    engine.send('uci')
-    await engine.until((line) => {
-      intro.push(line)
-      return line === 'uciok'
-    }, 10_000)
-    const id = intro.find((line) => line.startsWith('id name '))
-    if (id) engine.name = id.slice('id name '.length)
-    engine.eloRange = parseEloRange(intro)
-    for (const [name, value] of Object.entries(options)) engine.setOption(name, value)
-    await engine.ready()
-    return engine
+    try {
+      const intro: string[] = []
+      engine.send('uci')
+      await engine.until((line) => {
+        intro.push(line)
+        return line === 'uciok'
+      }, UciEngine.startTimeoutMs)
+      const id = intro.find((line) => line.startsWith('id name '))
+      if (id) engine.name = id.slice('id name '.length)
+      engine.eloRange = parseEloRange(intro)
+      for (const [name, value] of Object.entries(options)) engine.setOption(name, value)
+      await engine.ready()
+      return engine
+    } catch (error) {
+      // A program that started but never answered as an engine must not be left running:
+      // nothing else holds it, so nothing else could ever stop it.
+      if (child.exitCode === null) child.kill()
+      throw error
+    }
   }
 
   private send(command: string): void {

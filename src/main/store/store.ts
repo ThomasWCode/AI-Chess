@@ -262,6 +262,10 @@ export class Store {
     return JSON.parse(readFileSync(path, 'utf8')) as StoredGame
   }
 
+  hasGame(id: string): boolean {
+    return this.db.prepare('SELECT 1 FROM games WHERE id = ?').get(id) !== undefined
+  }
+
   deleteGame(id: string): void {
     const row = this.db.prepare('SELECT file FROM games WHERE id = ?').get(id) as
       { file: string } | undefined
