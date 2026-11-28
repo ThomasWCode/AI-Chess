@@ -70,6 +70,7 @@ body,
 
 body {
   margin: 0;
+  accent-color: var(--boxwood);
   background: var(--hall);
   color: var(--ink);
   font-family: var(--font);

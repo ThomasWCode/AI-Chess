@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
+import type { GameSnapshot } from '@shared/types'
+import { useGame } from './lib/hooks'
+import { LiveGame } from './pages/LiveGame'
+import { Setup } from './pages/Setup'
 
 type PageId = 'play' | 'library' | 'series' | 'rankings' | 'settings'
 
@@ -7,8 +11,8 @@ const pages: { id: PageId; name: string; title: string; about: string }[] = [
   {
     id: 'play',
     name: 'Play',
-    title: 'Play',
-    about: 'Set up a game between two models and watch it move by move.'
+    title: 'New game',
+    about: 'Seat two players, choose the rules, and watch the game move by move.'
   },
   {
     id: 'library',
@@ -66,7 +70,32 @@ function Settings(): React.JSX.Element {
 
 function App(): React.JSX.Element {
   const [pageId, setPageId] = useState<PageId>('play')
+  const [gameId, setGameId] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const view = useGame(gameId)
   const page = pages.find((p) => p.id === pageId)!
+
+  // A game already being played when the window opens is picked up again.
+  useEffect(() => {
+    window.api.listActiveGames().then((active) => {
+      if (active.length) setGameId((current) => current ?? active[0].game.id)
+    })
+  }, [])
+
+  const rematch = async (game: GameSnapshot): Promise<void> => {
+    setProblem(null)
+    const outcome = await window.api.startGame({
+      ...game.config,
+      white: game.config.black,
+      black: game.config.white
+    })
+    if (outcome.ok) setGameId(outcome.value)
+    else setProblem(outcome.error)
+  }
+
+  const showingGame = pageId === 'play' && view !== null
+  const playing =
+    view !== null && view.game.status !== 'finished' && view.game.status !== 'interrupted'
 
   return (
     <div className="shell">
@@ -81,19 +110,35 @@ function App(): React.JSX.Element {
               onClick={() => setPageId(p.id)}
             >
               {p.name}
+              {p.id === 'play' && playing && <span className="rail-live">Game on</span>}
             </button>
           ))}
         </div>
       </nav>
-      <main className="page">
-        <header className="page-head">
-          <h1>{page.title}</h1>
-          <p>{page.about}</p>
-        </header>
-        {pageId === 'settings' ? (
-          <Settings />
+      <main className={showingGame ? 'page page-game' : 'page'}>
+        {showingGame ? (
+          <>
+            {problem && (
+              <p className="game-problem" role="alert">
+                The rematch could not start. {problem}
+              </p>
+            )}
+            <LiveGame view={view} onNewGame={() => setGameId(null)} onRematch={rematch} />
+          </>
         ) : (
-          <p className="empty">This section is not built yet. It arrives in a later version.</p>
+          <>
+            <header className="page-head">
+              <h1>{page.title}</h1>
+              <p>{page.about}</p>
+            </header>
+            {pageId === 'play' ? (
+              <Setup onStarted={setGameId} />
+            ) : pageId === 'settings' ? (
+              <Settings />
+            ) : (
+              <p className="empty">This section is not built yet. It arrives in a later version.</p>
+            )}
+          </>
         )}
       </main>
     </div>

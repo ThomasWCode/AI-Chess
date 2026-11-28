@@ -1,0 +1,167 @@
+/* Buttons, fields and the setup form. */
+
+button {
+  padding: 7px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--ink-soft);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--boxwood);
+  background: var(--boxwood);
+  color: var(--boxwood-ink);
+  font-weight: 620;
+}
+
+button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button.danger {
+  border-color: var(--flag);
+  color: var(--flag);
+}
+
+button[aria-pressed='true'] {
+  border-color: var(--boxwood);
+  box-shadow: inset 0 0 0 1px var(--boxwood);
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--boxwood);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  justify-self: start;
+}
+
+input,
+select,
+textarea {
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+  min-width: 0;
+}
+
+small {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+pre {
+  margin: 0;
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+fieldset {
+  margin: 0;
+  padding: var(--gap-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  min-width: 0;
+}
+
+legend {
+  padding: 0 var(--gap-2);
+  font-weight: 620;
+  font-stretch: 108%;
+}
+
+.field {
+  display: grid;
+  gap: var(--gap-1);
+  margin-bottom: var(--gap-3);
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+.field > span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.field-warn {
+  margin-bottom: var(--gap-3);
+  color: var(--flag);
+  font-size: var(--step--1);
+}
+
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-2);
+  padding: var(--gap-1) 0;
+}
+
+.choice small {
+  display: block;
+}
+
+.inline-number {
+  width: 5.5em;
+  padding: 3px 6px;
+}
+
+.setup {
+  display: grid;
+  gap: var(--gap-4);
+  max-width: 860px;
+}
+
+.setup-seats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--gap-3);
+  align-items: start;
+}
+
+.setup-swap {
+  align-self: center;
+}
+
+.seat-picker {
+  background: var(--table);
+}
+
+.setup-error {
+  padding: var(--gap-3) var(--gap-4);
+  border-left: 3px solid var(--flag);
+  background: var(--table);
+}
+
+.setup-go {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-4);
+}
+
+.setup-go .primary {
+  padding: 10px 24px;
+  font-size: var(--step-1);
+}
+
+.setup-paid {
+  color: var(--hold);
+  font-size: var(--step--1);
+}

@@ -1,0 +1,512 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  colorName,
+  seatDetail,
+  seatTitle,
+  moveNumberOf,
+  type Color,
+  type GameAction,
+  type GameSnapshot,
+  type GameView,
+  type MoveRecord,
+  type SeatState,
+  type SquareMove
+} from '@shared/types'
+import { Board, type BoardArrow } from '../components/Board'
+import { useNow } from '../lib/hooks'
+import {
+  clock,
+  count,
+  duration,
+  money,
+  resultLine,
+  scoreWord,
+  seatCost,
+  unratedReason
+} from '../lib/format'
+
+type Act = (action: GameAction) => Promise<void>
+
+function SeatPlate(props: {
+  color: Color
+  seat: SeatState
+  game: GameSnapshot
+}): React.JSX.Element {
+  const { color, seat, game } = props
+  const thinking = game.thinking?.color === color ? game.thinking : undefined
+  const now = useNow(Boolean(thinking))
+  const elapsed = seat.thinkingMs + (thinking ? Math.max(0, now - thinking.since) : 0)
+  const toMove = game.turn === color && game.status !== 'finished' && game.status !== 'interrupted'
+  const cost = seatCost(seat)
+  const won = (game.result === '1-0' && color === 'w') || (game.result === '0-1' && color === 'b')
+
+  return (
+    <section className={`plate plate-${color}`} data-to-move={toMove || undefined}>
+      <div className="plate-main">
+        <span className="plate-side" aria-hidden="true" />
+        <div className="plate-who">
+          <h2 title={seat.label}>{seatTitle(seat.spec)}</h2>
+          <p>
+            {colorName(color)}
+            {thinking ? ', thinking' : toMove ? ', to move' : ''}
+            {won ? ', winner' : ''}
+          </p>
+          {seatDetail(seat.spec) && <p className="plate-setup">{seatDetail(seat.spec)}</p>}
+        </div>
+        <div className="plate-clock" title="Time spent thinking so far">
+          {clock(elapsed)}
+        </div>
+      </div>
+      <dl className="plate-facts">
+        {cost && (
+          <div>
+            <dt>Cost</dt>
+            <dd>{cost}</dd>
+          </div>
+        )}
+        {seat.usage && (
+          <div>
+            <dt>Tokens</dt>
+            <dd>
+              {count(seat.usage.inputTokens)} in, {count(seat.usage.outputTokens)} out
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Illegal answers</dt>
+          <dd data-bad={seat.illegalAttempts > 0 || undefined}>{seat.illegalAttempts}</dd>
+        </div>
+      </dl>
+    </section>
+  )
+}
+
+function MoveSheet(props: {
+  moves: MoveRecord[]
+  shown: number
+  onShow: (ply: number) => void
+}): React.JSX.Element {
+  const { moves, shown, onShow } = props
+  const end = useRef<HTMLTableRowElement>(null)
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' })
+  }, [moves.length])
+
+  if (!moves.length) return <p className="sheet-empty">No moves yet.</p>
+
+  const rows: { number: number; white?: MoveRecord; black?: MoveRecord }[] = []
+  for (const move of moves) {
+    const number = moveNumberOf(move)
+    const row = rows[rows.length - 1]?.number === number ? rows[rows.length - 1] : undefined
+    if (row) row[move.color === 'w' ? 'white' : 'black'] = move
+    else rows.push({ number, [move.color === 'w' ? 'white' : 'black']: move })
+  }
+
+  const cell = (move: MoveRecord | undefined): React.JSX.Element => {
+    if (!move) return <td />
+    const marks: string[] = []
+    if (!move.legal) marks.push('illegal move, let stand')
+    if (move.source === 'admin') marks.push('played by you')
+    if (move.source === 'opening') marks.push('opening')
+    if (move.attempts.length)
+      marks.push(
+        `${move.attempts.length} illegal answer${move.attempts.length > 1 ? 's' : ''} first`
+      )
+    return (
+      <td>
+        <button
+          className="sheet-move"
+          aria-current={shown === move.ply || undefined}
+          data-illegal={!move.legal || undefined}
+          data-admin={move.source === 'admin' || undefined}
+          data-opening={move.source === 'opening' || undefined}
+          title={marks.join('; ') || undefined}
+          onClick={() => onShow(move.ply)}
+        >
+          {move.san}
+          {move.attempts.length > 0 && <sup>{move.attempts.length}</sup>}
+        </button>
+      </td>
+    )
+  }
+
+  return (
+    <div className="sheet" role="region" aria-label="Moves">
+      <table>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={row.number} ref={index === rows.length - 1 ? end : undefined}>
+              <th scope="row">{row.number}</th>
+              {cell(row.white)}
+              {cell(row.black)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function MoveDetail(props: { move: MoveRecord; game: GameSnapshot }): React.JSX.Element {
+  const { move, game } = props
+  const seat = move.color === 'w' ? game.white : game.black
+  const facts: string[] = []
+  if (move.durationMs !== undefined && move.source === 'player')
+    facts.push(duration(move.durationMs))
+  if (move.usage)
+    facts.push(`${count(move.usage.inputTokens)} tokens in, ${count(move.usage.outputTokens)} out`)
+  if (move.costUsd) facts.push(money(move.costUsd))
+
+  return (
+    <section className="detail">
+      <h3>
+        {moveNumberOf(move)}
+        {move.color === 'w' ? '.' : '…'} {move.san}
+        <span>
+          {move.source === 'opening'
+            ? 'from the opening'
+            : move.source === 'admin'
+              ? 'played by you'
+              : `by ${seat.label}`}
+        </span>
+      </h3>
+      {!move.legal && <p className="detail-flag">Not a legal move. You let it stand.</p>}
+      {facts.length > 0 && <p className="detail-facts">{facts.join(', ')}</p>}
+      {move.comment && <p className="detail-comment">“{move.comment}”</p>}
+      {move.attempts.length > 0 && (
+        <div className="detail-block">
+          <h4>Illegal answers before it</h4>
+          <ol>
+            {move.attempts.map((attempt, index) => (
+              <li key={index}>
+                {attempt.moveText || 'No move in the reply'}
+                {attempt.outcome === 'played-anyway' ? ' (let stand)' : ''}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {move.reasoningSummary && (
+        <details className="detail-block">
+          <summary>Summary of its thinking</summary>
+          <pre>{move.reasoningSummary}</pre>
+        </details>
+      )}
+      {move.rawReply && move.rawReply.trim() !== `MOVE: ${move.san}` && (
+        <details className="detail-block">
+          <summary>Its full reply</summary>
+          <pre>{move.rawReply}</pre>
+        </details>
+      )}
+    </section>
+  )
+}
+
+function IllegalPanel(props: {
+  game: GameSnapshot
+  byHand: boolean
+  setByHand: (on: boolean) => void
+  act: Act
+}): React.JSX.Element | null {
+  const pending = props.game.pendingIllegal
+  if (!pending) return null
+  const seat = pending.color === 'w' ? props.game.white : props.game.black
+  const reading = pending.reading
+
+  return (
+    <section className="illegal" role="alert">
+      <p className="illegal-who">{seatTitle(seat.spec)} gave an illegal move</p>
+      <p className="illegal-move">{pending.moveText || 'No move in its reply'}</p>
+      <p className="illegal-reading">
+        {!pending.moveText
+          ? 'The app could not find a move in what it wrote.'
+          : reading
+            ? `Read as ${reading.from} to ${reading.to}${reading.promotion ? `, promoting to ${reading.promotion.toUpperCase()}` : ''}. The arrow on the board shows it.`
+            : 'The app cannot tell which piece it meant.'}
+        {pending.attemptNumber > 1
+          ? ` This is its illegal answer number ${pending.attemptNumber} this turn.`
+          : ''}
+      </p>
+      {pending.rawReply && pending.rawReply.trim() !== pending.moveText && (
+        <details>
+          <summary>Its full reply</summary>
+          <pre>{pending.rawReply}</pre>
+        </details>
+      )}
+      {props.byHand ? (
+        <div className="illegal-hand">
+          <p>Move a piece on the board to play it. Any piece can go to any square.</p>
+          <button onClick={() => props.setByHand(false)}>Back to the choices</button>
+        </div>
+      ) : (
+        <div className="illegal-choices">
+          <button
+            className="primary"
+            onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'retry' } })}
+          >
+            Ask again
+          </button>
+          <button
+            disabled={!reading}
+            title={
+              reading
+                ? undefined
+                : 'The app cannot tell which piece to move. Move it by hand instead.'
+            }
+            onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'play' } })}
+          >
+            Play it anyway
+          </button>
+          <button onClick={() => props.setByHand(true)}>Move it by hand</button>
+          <button
+            className="danger"
+            onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'forfeit' } })}
+          >
+            Forfeit
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function statusLine(game: GameSnapshot, now: number): string {
+  switch (game.status) {
+    case 'ready':
+      return 'Starting'
+    case 'running':
+      return game.thinking
+        ? `${colorName(game.thinking.color)} is thinking`
+        : `${colorName(game.turn)} to move`
+    case 'paused':
+      return game.statusNote ?? 'Paused'
+    case 'awaiting-illegal-decision':
+      return 'Waiting for your decision on an illegal move'
+    case 'waiting-for-limit':
+      return `${game.statusNote ?? 'A usage limit was reached'}. Trying again ${
+        game.resumesAt ? `in ${clock(game.resumesAt - now)}` : 'soon'
+      }`
+    case 'finished':
+      return resultLine(game)
+    case 'interrupted':
+      return game.statusNote ?? resultLine(game)
+  }
+}
+
+export function LiveGame(props: {
+  view: GameView
+  onNewGame: () => void
+  onRematch: (game: GameSnapshot) => void
+}): React.JSX.Element {
+  const { view } = props
+  const game = view.game
+  const over = game.status === 'finished' || game.status === 'interrupted'
+  const [shown, setShown] = useState<number | null>(null)
+  // Both hand-move modes belong to one moment of the game and lapse when it passes: forcing
+  // to the move count it was switched on at, moving by hand to one illegal answer.
+  const [forcingAt, setForcingAt] = useState<number | null>(null)
+  const [byHandFor, setByHandFor] = useState<string | null>(null)
+  const [deciding, setDeciding] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const now = useNow(game.status === 'waiting-for-limit')
+
+  const pendingKey = game.pendingIllegal
+    ? `${game.moves.length}:${game.pendingIllegal.attemptNumber}`
+    : null
+  const forcing = forcingAt === game.moves.length
+  const byHand = pendingKey !== null && byHandFor === pendingKey
+  const setForcing = (on: boolean): void => setForcingAt(on ? game.moves.length : null)
+  const setByHand = (on: boolean): void => setByHandFor(on ? pendingKey : null)
+
+  const act: Act = async (action) => {
+    setProblem(null)
+    const outcome = await window.api.gameAction(game.id, action)
+    if (!outcome.ok) setProblem(outcome.error)
+  }
+
+  // Leaving step mode and resuming are two things to the game, and one to the person.
+  const playOn = async (): Promise<void> => {
+    await act({ type: 'set-step-mode', on: false })
+    await act({ type: 'resume' })
+  }
+
+  const latest = game.moves.length
+  const ply = shown !== null && shown <= latest ? shown : latest
+  const atLatest = ply === latest
+  const move = ply > 0 ? game.moves[ply - 1] : undefined
+  const fen = move ? move.fenAfter : game.startFen
+  const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+
+  const humanToMove =
+    !over &&
+    game.status === 'running' &&
+    (game.turn === 'w' ? game.white : game.black).spec.route === 'human'
+  const handMode = atLatest && !over && (forcing || byHand)
+  const mode = !atLatest || over ? 'view' : handMode ? 'free' : humanToMove ? 'legal' : 'view'
+
+  const arrows = useMemo<BoardArrow[]>(() => {
+    const reading = game.pendingIllegal?.reading
+    return atLatest && reading ? [{ from: reading.from, to: reading.to, kind: 'flag' }] : []
+  }, [game.pendingIllegal, atLatest])
+  const lastMove = useMemo<[string, string] | undefined>(
+    () => (move ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined),
+    [move]
+  )
+
+  const onBoardMove = (made: SquareMove): void => {
+    if (byHand) void act({ type: 'decide-illegal', decision: { action: 'play', move: made } })
+    else if (forcing) void act({ type: 'force-move', move: made })
+    else void act({ type: 'human-move', move: made })
+  }
+
+  const bottom: Color =
+    game.black.spec.route === 'human' && game.white.spec.route !== 'human' ? 'b' : 'w'
+  const top: Color = bottom === 'w' ? 'b' : 'w'
+  const unrated = over ? unratedReason(game) : null
+
+  return (
+    <div className="game">
+      <header className="game-status" data-status={game.status}>
+        <p className="game-status-line" aria-live="polite">
+          {over && game.result && <strong>{scoreWord(game.result)}</strong>}
+          {statusLine(game, now)}
+        </p>
+        {unrated && <p className="game-status-note">Does not count for ratings. {unrated}</p>}
+        {!over && game.statusNote && game.status === 'running' && (
+          <p className="game-status-note">{game.statusNote}</p>
+        )}
+      </header>
+
+      <div className="game-board">
+        <Board
+          fen={fen}
+          bottom={bottom}
+          turn={turn}
+          lastMove={lastMove}
+          check={atLatest ? view.check : false}
+          mode={mode}
+          destinations={view.destinations}
+          arrows={arrows}
+          onMove={onBoardMove}
+        />
+      </div>
+
+      <aside className="game-side">
+        <SeatPlate color={top} seat={top === 'w' ? game.white : game.black} game={game} />
+        <IllegalPanel game={game} byHand={byHand} setByHand={setByHand} act={act} />
+        <MoveSheet
+          moves={game.moves}
+          shown={ply}
+          onShow={(p) => setShown(p === latest ? null : p)}
+        />
+        <SeatPlate color={bottom} seat={bottom === 'w' ? game.white : game.black} game={game} />
+      </aside>
+
+      <footer className="game-controls">
+        {!atLatest && (
+          <button className="game-back-live" onClick={() => setShown(null)}>
+            Showing move {ply} of {latest}. Back to the latest position
+          </button>
+        )}
+        {handMode && !byHand && (
+          <p className="game-forcing">
+            Move a piece for {colorName(game.turn)}. Any piece can go to any square.
+          </p>
+        )}
+        {problem && (
+          <p className="game-problem" role="alert">
+            {problem}
+          </p>
+        )}
+        {over ? (
+          <div className="controls-row">
+            <button className="primary" onClick={props.onNewGame}>
+              New game
+            </button>
+            <button onClick={() => props.onRematch(game)}>Rematch with sides swapped</button>
+          </div>
+        ) : (
+          <div className="controls-row">
+            {game.status === 'paused' ? (
+              game.stepMode ? (
+                <>
+                  <button className="primary" onClick={() => act({ type: 'step' })}>
+                    Play one move
+                  </button>
+                  <button onClick={playOn}>Play on without stopping</button>
+                </>
+              ) : (
+                <>
+                  <button className="primary" onClick={() => act({ type: 'resume' })}>
+                    Resume
+                  </button>
+                  <button onClick={() => act({ type: 'step' })}>Play one move</button>
+                </>
+              )
+            ) : (
+              <>
+                <button
+                  onClick={() => act({ type: 'pause' })}
+                  disabled={game.status === 'awaiting-illegal-decision'}
+                >
+                  Pause
+                </button>
+                <button
+                  aria-pressed={game.stepMode}
+                  title="Wait for you before every move"
+                  onClick={() => act({ type: 'set-step-mode', on: !game.stepMode })}
+                >
+                  Step mode
+                </button>
+              </>
+            )}
+            {game.thinking && (
+              <button
+                onClick={() => act({ type: 'cancel-thinking' })}
+                title="Stop waiting for this move and pause. It is asked for again when you resume."
+              >
+                Stop waiting
+              </button>
+            )}
+            <button
+              aria-pressed={forcing}
+              disabled={game.status === 'awaiting-illegal-decision'}
+              onClick={() => setForcing(!forcing)}
+            >
+              {forcing ? 'Cancel the move' : `Move for ${colorName(game.turn)}`}
+            </button>
+            <button onClick={() => act({ type: 'take-back' })} disabled={!game.moves.length}>
+              Take back
+            </button>
+            <span className="controls-gap" />
+            {deciding ? (
+              <>
+                <button onClick={() => act({ type: 'adjudicate', result: '1-0' })}>
+                  White wins
+                </button>
+                <button onClick={() => act({ type: 'adjudicate', result: '1/2-1/2' })}>Draw</button>
+                <button onClick={() => act({ type: 'adjudicate', result: '0-1' })}>
+                  Black wins
+                </button>
+                <button className="danger" onClick={() => act({ type: 'abort' })}>
+                  No result
+                </button>
+                <button onClick={() => setDeciding(false)}>Keep playing</button>
+              </>
+            ) : (
+              <button onClick={() => setDeciding(true)}>End the game…</button>
+            )}
+          </div>
+        )}
+      </footer>
+
+      <div className="game-detail">
+        {move ? (
+          <MoveDetail move={move} game={game} />
+        ) : (
+          <p className="sheet-empty">Choose a move to see what the model wrote.</p>
+        )}
+      </div>
+    </div>
+  )
+}

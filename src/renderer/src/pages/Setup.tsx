@@ -1,0 +1,423 @@
+import { useEffect, useState } from 'react'
+import {
+  DEFAULT_MAX_PLIES,
+  INFO_LEVELS,
+  isLlmRoute,
+  routeName,
+  type GameConfig,
+  type InfoLevel,
+  type ModelChoice,
+  type Route,
+  type RouteStatus,
+  type SeatSpec
+} from '@shared/types'
+import { useStored } from '../lib/hooks'
+
+const ROUTES: Route[] = [
+  'claude-cli',
+  'codex-cli',
+  'anthropic-api',
+  'openai-api',
+  'random',
+  'human'
+]
+
+const ROUTE_NOTES: Record<Route, string> = {
+  'claude-cli': 'Your Claude subscription, through the claude program.',
+  'codex-cli': 'Your ChatGPT subscription, through the codex program.',
+  'anthropic-api': 'Billed per token. The model sees only the game.',
+  'openai-api': 'Billed per token. The model sees only the game.',
+  stockfish: 'The chess engine, at a strength you choose.',
+  random: 'Plays any legal move with equal chance.',
+  human: 'You, moving the pieces on the board.'
+}
+
+const OTHER = '__other__'
+
+function SeatPicker(props: {
+  side: string
+  seat: SeatSpec
+  status: RouteStatus | null
+  onChange: (seat: SeatSpec) => void
+}): React.JSX.Element {
+  const { seat, onChange } = props
+  const llm = isLlmRoute(seat.route)
+  // The list is kept with the route it belongs to, so a list for another route reads as "loading".
+  const [list, setList] = useState<{ route: Route; models: ModelChoice[]; note?: string } | null>(
+    null
+  )
+  const [typing, setTyping] = useState(false)
+
+  useEffect(() => {
+    if (!llm) return
+    let stale = false
+    const route = seat.route
+    window.api
+      .listModels(route)
+      .then((found) => {
+        if (!stale) setList({ route, models: found.models, note: found.note })
+      })
+      .catch(() => {
+        if (!stale) setList({ route, models: [], note: 'The list could not be read.' })
+      })
+    return () => {
+      stale = true
+    }
+  }, [seat.route, llm])
+
+  const loading = llm && list?.route !== seat.route
+  const models = !loading && list ? list.models : []
+  const note = !loading ? list?.note : undefined
+
+  const known = models.find((m) => m.id === seat.model)
+  const efforts = known?.efforts ?? []
+  // Typed by hand when asked for, when the chosen model is not on the list, or when there is
+  // no list to choose from.
+  const custom =
+    typing || (llm && !loading && (models.length === 0 || (Boolean(seat.model) && !known)))
+
+  // Once the list is in, settle on a model and an effort it actually takes.
+  useEffect(() => {
+    if (!llm || loading || !models.length || typing) return
+    if (!seat.model) {
+      const first = models[0]
+      onChange({ ...seat, model: first.id, effort: first.defaultEffort ?? first.efforts[0] })
+    } else if (known && seat.effort && !known.efforts.includes(seat.effort)) {
+      onChange({ ...seat, effort: known.defaultEffort ?? known.efforts[0] })
+    } else if (known && !seat.effort && known.efforts.length) {
+      onChange({ ...seat, effort: known.defaultEffort ?? known.efforts[0] })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [llm, loading, models, seat.model, seat.effort, typing])
+
+  const missingKey =
+    (seat.route === 'anthropic-api' && props.status && !props.status.anthropicKey) ||
+    (seat.route === 'openai-api' && props.status && !props.status.openaiKey)
+
+  return (
+    <fieldset className="seat-picker">
+      <legend>{props.side}</legend>
+
+      <label className="field">
+        <span>Player</span>
+        <select
+          value={seat.route}
+          onChange={(e) => {
+            const route = e.target.value as Route
+            setTyping(false)
+            onChange(
+              isLlmRoute(route)
+                ? { route, infoLevel: seat.infoLevel ?? 'board' }
+                : route === 'human'
+                  ? { route, name: 'You' }
+                  : { route }
+            )
+          }}
+        >
+          {ROUTES.map((route) => (
+            <option key={route} value={route}>
+              {routeName(route)}
+            </option>
+          ))}
+        </select>
+        <small>{ROUTE_NOTES[seat.route]}</small>
+      </label>
+
+      {missingKey && (
+        <p className="field-warn">No key for this route was found, so a game on it cannot start.</p>
+      )}
+
+      {llm && (
+        <>
+          <label className="field">
+            <span>Model</span>
+            {custom ? (
+              <input
+                value={seat.model ?? ''}
+                placeholder="A model id"
+                spellCheck={false}
+                onChange={(e) => onChange({ ...seat, model: e.target.value.trim() })}
+              />
+            ) : (
+              <select
+                value={seat.model ?? ''}
+                disabled={loading}
+                onChange={(e) => {
+                  if (e.target.value === OTHER) {
+                    setTyping(true)
+                    onChange({ ...seat, model: '', effort: undefined })
+                    return
+                  }
+                  const model = models.find((m) => m.id === e.target.value)
+                  onChange({
+                    ...seat,
+                    model: e.target.value,
+                    effort: model?.efforts.includes(seat.effort ?? '')
+                      ? seat.effort
+                      : (model?.defaultEffort ?? model?.efforts[0])
+                  })
+                }}
+              >
+                {loading && <option value="">Reading the list…</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+                <option value={OTHER}>Another model…</option>
+              </select>
+            )}
+            {custom && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setTyping(false)
+                  onChange({ ...seat, model: undefined, effort: undefined })
+                }}
+              >
+                Choose from the list
+              </button>
+            )}
+            {note && <small>{note}</small>}
+          </label>
+
+          <label className="field">
+            <span>Effort</span>
+            {custom ? (
+              <input
+                value={seat.effort ?? ''}
+                placeholder="low, medium, high… or leave empty"
+                spellCheck={false}
+                onChange={(e) => onChange({ ...seat, effort: e.target.value.trim() || undefined })}
+              />
+            ) : efforts.length ? (
+              <select
+                value={seat.effort ?? ''}
+                onChange={(e) => onChange({ ...seat, effort: e.target.value })}
+              >
+                {efforts.map((effort) => (
+                  <option key={effort} value={effort}>
+                    {effort}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <small>This model has no effort setting.</small>
+            )}
+          </label>
+
+          <label className="field">
+            <span>What it is told</span>
+            <select
+              value={seat.infoLevel ?? 'board'}
+              onChange={(e) => onChange({ ...seat, infoLevel: e.target.value as InfoLevel })}
+            >
+              {INFO_LEVELS.map((level) => (
+                <option key={level.id} value={level.id}>
+                  {level.name}
+                </option>
+              ))}
+            </select>
+            <small>{INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.about}</small>
+          </label>
+        </>
+      )}
+
+      {seat.route === 'human' && (
+        <label className="field">
+          <span>Name</span>
+          <input
+            value={seat.name ?? ''}
+            onChange={(e) => onChange({ ...seat, name: e.target.value })}
+          />
+        </label>
+      )}
+    </fieldset>
+  )
+}
+
+interface SetupChoices {
+  white: SeatSpec
+  black: SeatSpec
+  illegal: 'ask' | 'auto'
+  retries: number
+  commentary: boolean
+  stepMode: boolean
+  maxPlies: number
+}
+
+const FIRST_CHOICES: SetupChoices = {
+  white: { route: 'claude-cli', infoLevel: 'board' },
+  black: { route: 'codex-cli', infoLevel: 'board' },
+  illegal: 'ask',
+  retries: 3,
+  commentary: false,
+  stepMode: false,
+  maxPlies: DEFAULT_MAX_PLIES
+}
+
+export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Element {
+  const [choices, setChoices] = useStored<SetupChoices>('setup', FIRST_CHOICES)
+  const [status, setStatus] = useState<RouteStatus | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+
+  useEffect(() => {
+    window.api.getRouteStatus().then(setStatus)
+  }, [])
+
+  const set = (patch: Partial<SetupChoices>): void =>
+    setChoices((previous) => ({ ...previous, ...patch }))
+
+  const start = async (): Promise<void> => {
+    setStarting(true)
+    setError(null)
+    const config: GameConfig = {
+      white: choices.white,
+      black: choices.black,
+      illegalPolicy:
+        choices.illegal === 'ask' ? { mode: 'ask' } : { mode: 'auto', retries: choices.retries },
+      commentary: choices.commentary,
+      stepMode: choices.stepMode,
+      maxPlies: choices.maxPlies
+    }
+    const outcome = await window.api.startGame(config)
+    setStarting(false)
+    if (outcome.ok) props.onStarted(outcome.value)
+    else setError(outcome.error)
+  }
+
+  const paid = [choices.white, choices.black].some((s) => s.route.endsWith('-api'))
+
+  return (
+    <form
+      className="setup"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void start()
+      }}
+    >
+      <div className="setup-seats">
+        <SeatPicker
+          side="White"
+          seat={choices.white}
+          status={status}
+          onChange={(white) => set({ white })}
+        />
+        <button
+          type="button"
+          className="setup-swap"
+          title="Swap sides"
+          onClick={() =>
+            setChoices((previous) => ({
+              ...previous,
+              white: previous.black,
+              black: previous.white
+            }))
+          }
+        >
+          Swap sides
+        </button>
+        <SeatPicker
+          side="Black"
+          seat={choices.black}
+          status={status}
+          onChange={(black) => set({ black })}
+        />
+      </div>
+
+      <fieldset className="setup-rules">
+        <legend>When a model gives an illegal move</legend>
+        <label className="choice">
+          <input
+            type="radio"
+            name="illegal"
+            checked={choices.illegal === 'ask'}
+            onChange={() => set({ illegal: 'ask' })}
+          />
+          <span>
+            Pause and ask me
+            <small>You choose: ask again, let the move stand, or forfeit.</small>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="illegal"
+            checked={choices.illegal === 'auto'}
+            onChange={() => set({ illegal: 'auto' })}
+          />
+          <span>
+            Ask again by itself, up to{' '}
+            <input
+              type="number"
+              className="inline-number"
+              min={0}
+              max={20}
+              value={choices.retries}
+              aria-label="Retries before a forfeit"
+              onChange={(e) => set({ retries: Math.max(0, Number(e.target.value) || 0) })}
+            />{' '}
+            times, then forfeit
+            <small>For a game you are not watching.</small>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="setup-rules">
+        <legend>Options</legend>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={choices.commentary}
+            onChange={(e) => set({ commentary: e.target.checked })}
+          />
+          <span>
+            Ask for a line of reasoning with each move
+            <small>Changes how a model plays, so it is off unless you want it.</small>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={choices.stepMode}
+            onChange={(e) => set({ stepMode: e.target.checked })}
+          />
+          <span>
+            Step mode
+            <small>The game waits for you before every move.</small>
+          </span>
+        </label>
+        <label className="choice">
+          <span>
+            Call it a draw after{' '}
+            <input
+              type="number"
+              className="inline-number"
+              min={1}
+              max={2000}
+              value={choices.maxPlies}
+              aria-label="Half-moves before the game is drawn"
+              onChange={(e) => set({ maxPlies: Math.max(1, Number(e.target.value) || 1) })}
+            />{' '}
+            half-moves
+          </span>
+        </label>
+      </fieldset>
+
+      {error && (
+        <p className="setup-error" role="alert">
+          The game could not start. {error}
+        </p>
+      )}
+
+      <div className="setup-go">
+        <button type="submit" className="primary" disabled={starting}>
+          {starting ? 'Starting…' : 'Start game'}
+        </button>
+        {paid && <span className="setup-paid">An API seat is billed for every move.</span>}
+      </div>
+    </form>
+  )
+}
