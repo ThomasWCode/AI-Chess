@@ -133,3 +133,21 @@ describe('retryMessage', () => {
     expect(retryMessage('board', { moveText: '' })).toContain('could not find a move')
   })
 })
+
+describe('move numbers from a position that is not the start', () => {
+  it('follow the position each move was played in', () => {
+    // Black to move on move 17.
+    const start = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 17'
+    let fen = start
+    const moves = playLine(start, ['Nf6', 'Nc3']).map((move, index) => {
+      const record = {
+        san: move.san,
+        color: (index === 0 ? 'b' : 'w') as 'w' | 'b',
+        fenBefore: fen
+      }
+      fen = move.fenAfter
+      return record
+    })
+    expect(moveListText(moves)).toBe('17... Nf6 18. Nc3')
+  })
+})

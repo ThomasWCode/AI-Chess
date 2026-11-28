@@ -12,6 +12,7 @@ import {
   DEFAULT_MAX_PLIES,
   INFO_LEVELS,
   isLlmRoute,
+  moveNumberOf,
   type GameConfig,
   type InfoLevel,
   type Route,
@@ -67,7 +68,7 @@ console.log(`White: ${runner.snapshot().white.label}`)
 console.log(`Black: ${runner.snapshot().black.label}`)
 
 runner.onMove((move, snapshot) => {
-  const number = Math.ceil(move.ply / 2) + (move.color === 'w' ? '.' : '...')
+  const number = moveNumberOf(move) + (move.color === 'w' ? '.' : '...')
   const seconds = move.durationMs !== undefined ? `${(move.durationMs / 1000).toFixed(1)}s` : ''
   const tokens = move.usage ? `${move.usage.inputTokens} in / ${move.usage.outputTokens} out` : ''
   const retries = move.attempts.length

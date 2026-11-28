@@ -2,7 +2,7 @@
 // and so a change to them is one diff.
 
 import type { Color, InfoLevel, MoveRecord } from '@shared/types'
-import { colorName, other } from '@shared/types'
+import { colorName, moveNumberOf, other } from '@shared/types'
 import { diagram } from './board'
 
 export interface PromptOptions {
@@ -33,12 +33,12 @@ export function systemPrompt(opts: PromptOptions): string {
   ].join('\n')
 }
 
-/** `1. e4 e5 2. Nf3`, numbered from the position the moves start in. */
-export function moveListText(moves: { san: string; color: Color; ply: number }[]): string {
+/** `1. e4 e5 2. Nf3`, numbered from the position each move was played in. */
+export function moveListText(moves: Pick<MoveRecord, 'san' | 'color' | 'fenBefore'>[]): string {
   if (!moves.length) return ''
   const parts: string[] = []
   moves.forEach((move, index) => {
-    const number = Math.ceil(move.ply / 2)
+    const number = moveNumberOf(move)
     if (move.color === 'w') parts.push(`${number}. ${move.san}`)
     else if (index === 0) parts.push(`${number}... ${move.san}`)
     else parts.push(move.san)

@@ -246,7 +246,8 @@ export class GameRunner {
     if (this.started) throw new Error('This game has already been started')
     this.started = true
     this.startedAt = this.now()
-    this.checkPosition()
+    // The opening may already have repeated a position three times.
+    this.checkPosition(this.seen.get(repetitionKey(this.fen)) ?? 1)
     while (!this.over) {
       await this.gate()
       if (this.over) break
@@ -306,7 +307,9 @@ export class GameRunner {
     try {
       for (let waits = 0; ; waits++) {
         try {
-          return await player.requestMove(this.turnRequest(retry), controller.signal)
+          const answer = await player.requestMove(this.turnRequest(retry), controller.signal)
+          // A player that takes no notice of the signal can still answer after being cut short.
+          return controller.signal.aborted ? null : answer
         } catch (error) {
           if (controller.signal.aborted || isAbort(error)) return null
           if (!(error instanceof RateLimitError)) throw error

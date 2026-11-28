@@ -31,6 +31,7 @@ export class LlmPlayer implements Player {
   private side: LlmSession | null = null
   /** How many of the game's moves the side conversation knows about. */
   private sideTold = 0
+  private line: Promise<unknown> = Promise.resolve()
   private readonly adminNotes: string[] = []
   private readonly log: TranscriptEntry[] = []
 
@@ -47,6 +48,16 @@ export class LlmPlayer implements Player {
       infoLevel: this.level,
       commentary: options.commentary
     })
+  }
+
+  /**
+   * One thing at a time in the game's own conversation. A chat and a move asked for together
+   * would each continue from the same point and one would be lost.
+   */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.line.then(work, work)
+    this.line = next.catch(() => undefined)
+    return next
   }
 
   private record(from: TranscriptEntry['from'], kind: TranscriptEntry['kind'], text: string): void {
@@ -85,7 +96,10 @@ export class LlmPlayer implements Player {
     }
 
     this.record('app', turn.retry ? 'retry' : 'turn', message)
-    const reply = await session.send(message, signal)
+    const reply =
+      this.level === 'blind'
+        ? await this.inTurn(() => session.send(message, signal))
+        : await session.send(message, signal)
     this.record('model', 'reply', reply.text)
     // Counted only once the message has gone, so a cancelled request is told again in full.
     if (this.level === 'blind') this.told = turn.moves.length
@@ -116,9 +130,12 @@ export class LlmPlayer implements Player {
         this.adminNotes.push(message)
         return { text: '', queued: true }
       }
-      const reply = await this.session.send(
-        `Message from the game's organiser. This is not a request for a move: answer briefly and do not give a move.\n\n${message}`,
-        signal
+      const session = this.session
+      const reply = await this.inTurn(() =>
+        session.send(
+          `Message from the game's organiser. This is not a request for a move: answer briefly and do not give a move.\n\n${message}`,
+          signal
+        )
       )
       this.record('model', 'game-chat', reply.text)
       return reply

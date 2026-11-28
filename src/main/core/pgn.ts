@@ -1,6 +1,6 @@
 // A game as PGN, the format every chess program reads.
 
-import { START_FEN, type GameSnapshot } from '@shared/types'
+import { START_FEN, moveNumberOf, type GameSnapshot } from '@shared/types'
 
 const TERMINATION_WORDS: Record<string, string> = {
   checkmate: 'checkmate',
@@ -65,7 +65,7 @@ export function toPgn(game: GameSnapshot): string {
       )
       break
     }
-    const number = Math.ceil(move.ply / 2)
+    const number = moveNumberOf(move)
     if (move.color === 'w') parts.push(`${number}.`)
     else if (needsNumber) parts.push(`${number}...`)
     const comment = evalComment(move)

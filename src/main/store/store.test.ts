@@ -185,3 +185,42 @@ describe('toPgn', () => {
     expect(stored.transcripts).toEqual({ w: [], b: [] })
   })
 })
+
+describe('fixes found in review', () => {
+  it('keeps the series in the game file, so a rebuilt index still has it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aichess-store-'))
+    const first = store(dir)
+    const runner = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    first.saveGame(runner.snapshot(), runner.transcripts(), 'series-1')
+    // A later save that names no series must not drop it.
+    first.saveGame(runner.snapshot(), runner.transcripts())
+    expect(first.loadGame(runner.id)?.seriesId).toBe('series-1')
+    first.close()
+    open.length = 0
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('aichess.db')) rmSync(join(dir, name))
+    }
+    const second = store(dir)
+    second.syncWithFiles()
+    expect(second.listGames()[0].seriesId).toBe('series-1')
+  })
+
+  it('numbers PGN moves from the starting position', async () => {
+    const config = {
+      white: modelSeat(),
+      black: modelSeat(),
+      illegalPolicy: { mode: 'auto' as const, retries: 0 },
+      commentary: false,
+      maxPlies: 2,
+      stepMode: false,
+      startFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 17'
+    }
+    const runner = new GameRunner(config, {
+      w: new ScriptedPlayer(config.white, ['Nc3']),
+      b: new ScriptedPlayer(config.black, ['Nf6'])
+    })
+    const pgn = toPgn(await runner.run())
+    expect(pgn).toContain('[SetUp "1"]')
+    expect(pgn.trim().endsWith('17... Nf6 18. Nc3 1/2-1/2')).toBe(true)
+  })
+})

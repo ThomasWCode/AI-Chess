@@ -340,3 +340,35 @@ describe('when a route has trouble', () => {
     expect(isRated(end)).toBe(false)
   })
 })
+
+describe('edges found in review', () => {
+  it('draws at once when the opening has already repeated a position three times', async () => {
+    const opening = ['Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8']
+    const { runner, white } = game(['e4'], [], { openingMoves: opening })
+    const end = await runner.run()
+    expect(end).toMatchObject({ result: '1/2-1/2', termination: 'threefold-repetition' })
+    expect(white.turns).toHaveLength(0)
+  })
+
+  it('throws away an answer that arrives after the game was stopped', async () => {
+    // This player takes no notice of the signal and answers anyway.
+    const stubborn = (): string => {
+      made.runner.abort()
+      return 'e4'
+    }
+    const made = game([stubborn], [])
+    const end = await made.runner.run()
+    expect(end.status).toBe('interrupted')
+    expect(end.moves).toHaveLength(0)
+  })
+
+  it('plays the forced move, not a late answer to the request it replaced', async () => {
+    const late = (): string => {
+      made.runner.forceMove({ from: 'd2', to: 'd4' })
+      return 'e4'
+    }
+    const made = game([late], [], { maxPlies: 1 })
+    const end = await made.runner.run()
+    expect(end.moves.map((m) => `${m.san}:${m.source}`)).toEqual(['d4:admin'])
+  })
+})

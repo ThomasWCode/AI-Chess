@@ -161,16 +161,23 @@ export class Store {
     transcripts: Record<Color, TranscriptEntry[]>,
     seriesId?: string
   ): void {
-    const known = this.db.prepare('SELECT file FROM games WHERE id = ?').get(game.id) as
-      { file: string } | undefined
+    const known = this.db.prepare('SELECT file, series_id FROM games WHERE id = ?').get(game.id) as
+      { file: string; series_id: string | null } | undefined
     const stem = known?.file ?? fileStem(game)
-    const stored: StoredGame = { version: 1, game, transcripts }
+    // A later save that does not name the series keeps the one the game already has.
+    const series = seriesId ?? known?.series_id ?? undefined
+    const stored: StoredGame = {
+      version: 1,
+      ...(series ? { seriesId: series } : {}),
+      game,
+      transcripts
+    }
     // Written beside the target and renamed over it, so a crash never leaves half a file.
     const target = join(this.gamesDir, `${stem}.json`)
     writeFileSync(`${target}.tmp`, JSON.stringify(stored, null, 1), 'utf8')
     renameSync(`${target}.tmp`, target)
     writeFileSync(join(this.gamesDir, `${stem}.pgn`), toPgn(game), 'utf8')
-    this.index(game, stem, seriesId)
+    this.index(game, stem, series)
   }
 
   private index(game: GameSnapshot, stem: string, seriesId?: string): void {
@@ -285,7 +292,7 @@ export class Store {
       try {
         const stored = JSON.parse(readFileSync(join(this.gamesDir, name), 'utf8')) as StoredGame
         if (stored.version !== 1 || !stored.game?.id) continue
-        this.index(stored.game, stem)
+        this.index(stored.game, stem, stored.seriesId)
         added++
       } catch {
         // Not one of ours, or damaged: leave it alone.
@@ -310,7 +317,7 @@ export class Store {
       stored.game.statusNote = 'The app closed while this game was being played.'
       stored.game.thinking = undefined
       stored.game.pendingIllegal = undefined
-      this.saveGame(stored.game, stored.transcripts)
+      this.saveGame(stored.game, stored.transcripts, stored.seriesId)
     }
     return rows.length
   }

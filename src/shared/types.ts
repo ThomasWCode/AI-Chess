@@ -331,6 +331,11 @@ export function isRated(game: Pick<GameSnapshot, 'status' | 'result' | 'flags'>)
   )
 }
 
+/** The move number a move was played at, read from the position it was played in. */
+export function moveNumberOf(move: Pick<MoveRecord, 'fenBefore'>): number {
+  return Number(move.fenBefore.split(' ')[5]) || 1
+}
+
 export function other(color: Color): Color {
   return color === 'w' ? 'b' : 'w'
 }
@@ -350,6 +355,8 @@ export interface TranscriptEntry {
 /** A game as it is kept on disk: one JSON file holding everything. */
 export interface StoredGame {
   version: 1
+  /** The series the game was played in, if any. */
+  seriesId?: string
   game: GameSnapshot
   transcripts: Record<Color, TranscriptEntry[]>
 }

@@ -175,3 +175,39 @@ describe('talking to a player', () => {
     ])
   })
 })
+
+describe('one thing at a time in a blind player’s conversation', () => {
+  it('holds a move request until an in-game chat has finished', async () => {
+    const order: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const backend = {
+      openSession: () => {
+        const session = {
+          send: async (message: string) => {
+            const what = message.includes('organiser') ? 'chat' : 'move'
+            order.push(`${what} sent`)
+            if (what === 'chat') await held
+            order.push(`${what} answered`)
+            return { text: what === 'chat' ? 'Understood.' : 'MOVE: e4', durationMs: 1 }
+          },
+          fork: () => session
+        }
+        return session
+      }
+    }
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await player.requestMove(turn([]), signal)
+    order.length = 0
+
+    const chat = player.chat('Play faster.', 'game', turn(['e4']))
+    const move = player.requestMove(turn(['e4', 'e5']), signal)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(order).toEqual(['chat sent'])
+    release()
+    await Promise.all([chat, move])
+    expect(order).toEqual(['chat sent', 'chat answered', 'move sent', 'move answered'])
+  })
+})
