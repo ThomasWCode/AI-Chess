@@ -104,7 +104,16 @@ export function inCheck(fen: string): boolean {
 
 /** The part of a FEN that says two positions are the same for repetition: pieces, turn, castling, en passant. */
 export function repetitionKey(fen: string): string {
-  return fen.split(' ').slice(0, 4).join(' ')
+  let written = fen
+  try {
+    // The rules library names an en-passant square only when the capture can really be made,
+    // and that is what makes two positions the same. A FEN typed in by hand may name one that
+    // cannot be used.
+    if (bothKings(fen)) written = open(fen).fen()
+  } catch {
+    // A position no game can reach: compare it as written.
+  }
+  return written.split(' ').slice(0, 4).join(' ')
 }
 
 /**

@@ -120,3 +120,18 @@ describe('repetitionKey', () => {
     )
   })
 })
+
+describe('repetitionKey and en passant', () => {
+  it('ignores an en-passant square that cannot be used', () => {
+    // After 1. e4 no black pawn can take on e3, whatever the FEN says.
+    const named = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'
+    const plain = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    expect(repetitionKey(named)).toBe(repetitionKey(plain))
+  })
+
+  it('keeps one that can', () => {
+    // After 1. e4 a6 2. e5 d5 the white pawn on e5 can take on d6.
+    const usable = 'rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3'
+    expect(repetitionKey(usable)).toContain(' d6')
+  })
+})

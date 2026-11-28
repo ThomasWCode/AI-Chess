@@ -227,3 +227,40 @@ describe('a side chat begun after the opponent has moved', () => {
     )
   })
 })
+
+describe('what a side chat has really been told', () => {
+  it('starts again from the top if its first message never went', async () => {
+    const backend = new ScriptedBackend([new Error('network down'), 'Fine.'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    await expect(player.chat('Hello', 'side', turn(['e4']))).rejects.toThrow('network down')
+    await player.chat('Hello again', 'side', turn(['e4', 'e5']))
+    expect(backend.sent[1].message).toContain('This is a side conversation')
+    expect(backend.sent[1].message).toContain('Moves so far: 1. e4 e5')
+  })
+
+  it('tells the news again if a later message never went', async () => {
+    const backend = new ScriptedBackend(['Hi.', new Error('network down'), 'Fine.'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    await player.chat('Hello', 'side', turn(['e4']))
+    await expect(player.chat('And now?', 'side', turn(['e4', 'e5']))).rejects.toThrow()
+    await player.chat('And now?', 'side', turn(['e4', 'e5']))
+    expect(backend.sent[2].message).toContain('since you were last told the position: 1... e5')
+  })
+
+  it('gives the game as it stands after a move it knew about is taken back', async () => {
+    const backend = new ScriptedBackend(['Hi.', 'I see.'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'board' }), 'w', backend, {
+      commentary: false
+    })
+    await player.chat('Hello', 'side', turn(['e4']))
+    // 1. e4 was taken back and 1. d4 played instead: the same number of moves, a different game.
+    await player.chat('What now?', 'side', turn(['d4']))
+    expect(backend.sent[1].message).toContain('Moves have been taken back')
+    expect(backend.sent[1].message).toContain('Moves so far: 1. d4')
+    expect(backend.sent[1].message).toContain('Position (FEN):')
+  })
+})

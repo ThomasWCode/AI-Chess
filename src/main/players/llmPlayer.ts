@@ -29,8 +29,8 @@ export class LlmPlayer implements Player {
   /** How many of the game's moves the game session has been told about. */
   private told = 0
   private side: LlmSession | null = null
-  /** How many of the game's moves the side conversation knows about. */
-  private sideTold = 0
+  /** The moves the side conversation has been told, in order. */
+  private sideKnows: string[] = []
   private line: Promise<unknown> = Promise.resolve()
   private readonly adminNotes: string[] = []
   private readonly log: TranscriptEntry[] = []
@@ -141,31 +141,45 @@ export class LlmPlayer implements Player {
       return reply
     }
 
+    const now = turn.moves.map((move) => move.uci)
+    let session = this.side
+    let knows = this.sideKnows
     const parts: string[] = []
-    if (!this.side) {
+    if (!session) {
       if (this.level === 'blind' && this.session) {
         // The copy knows what the game session knows, which is the game up to this player's
         // last turn: a move played since then has not been told to it yet.
-        this.side = this.session.fork()
-        this.sideTold = this.told
+        session = this.session.fork()
+        knows = now.slice(0, this.told)
         parts.push(
           "This is a side conversation with the game's organiser. It is not part of the game: do not give a move unless asked."
         )
       } else {
-        this.side = this.backend.openSession({ system: this.system, persist: true })
-        this.sideTold = turn.moves.length
+        session = this.backend.openSession({ system: this.system, persist: true })
+        knows = now
         parts.push(sideChatPreamble(this.color, this.facts(turn, 0)))
       }
     }
-    if (turn.moves.length > this.sideTold) {
-      const since = moveListText(turn.moves.slice(this.sideTold))
-      this.sideTold = turn.moves.length
+    if (!knows.every((uci, index) => now[index] === uci)) {
+      // Moves it was told about have been taken back: give it the game as it now stands.
+      const list = moveListText(turn.moves)
+      parts.push(
+        [
+          'Moves have been taken back since you were last told the position. The game now stands like this.',
+          list ? `Moves so far: ${list}` : 'No moves have been played yet.',
+          `Position (FEN): ${turn.fen}`
+        ].join('\n\n')
+      )
+    } else if (now.length > knows.length) {
+      const since = moveListText(turn.moves.slice(knows.length))
       parts.push(`These moves have been played since you were last told the position: ${since}`)
     }
     parts.push(message)
-    const text = parts.join('\n\n')
     this.record('admin', 'side-chat', message)
-    const reply = await this.side.send(text, signal)
+    const reply = await session.send(parts.join('\n\n'), signal)
+    // Kept only now that the message has gone, so a request that failed is told it all again.
+    this.side = session
+    this.sideKnows = now
     this.record('model', 'side-chat', reply.text)
     return reply
   }

@@ -372,3 +372,15 @@ describe('edges found in review', () => {
     expect(end.moves.map((m) => `${m.san}:${m.source}`)).toEqual(['d4:admin'])
   })
 })
+
+describe('repetition from a typed-in starting position', () => {
+  it('counts the start even when its FEN names an en-passant square that cannot be used', async () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'
+    const { runner } = game(['Nf3', 'Ng1', 'Nf3', 'Ng1'], ['Nf6', 'Ng8', 'Nf6', 'Ng8'], {
+      startFen
+    })
+    const end = await runner.run()
+    expect(end.termination).toBe('threefold-repetition')
+    expect(end.moves).toHaveLength(8)
+  })
+})
