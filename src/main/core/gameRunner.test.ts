@@ -1,0 +1,342 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_MAX_PLIES, isRated, type GameConfig, type GameSnapshot } from '@shared/types'
+import { GameRunner } from './gameRunner'
+import { ProviderError, RateLimitError } from '../players/types'
+import { ScriptedPlayer, modelSeat } from '../testing/fakes'
+
+function config(over: Partial<GameConfig> = {}): GameConfig {
+  return {
+    white: modelSeat({ model: 'white-model' }),
+    black: modelSeat({ model: 'black-model' }),
+    illegalPolicy: { mode: 'ask' },
+    commentary: false,
+    maxPlies: DEFAULT_MAX_PLIES,
+    stepMode: false,
+    ...over
+  }
+}
+
+type Script = ConstructorParameters<typeof ScriptedPlayer>[1]
+
+function game(
+  white: Script,
+  black: Script,
+  over: Partial<GameConfig> = {},
+  options: ConstructorParameters<typeof GameRunner>[2] = {}
+): { runner: GameRunner; white: ScriptedPlayer; black: ScriptedPlayer } {
+  const cfg = config(over)
+  const w = new ScriptedPlayer(cfg.white, white)
+  const b = new ScriptedPlayer(cfg.black, black)
+  return { runner: new GameRunner(cfg, { w, b }, options), white: w, black: b }
+}
+
+/** Resolves with the first state that satisfies the test. */
+function until(runner: GameRunner, test: (s: GameSnapshot) => boolean): Promise<GameSnapshot> {
+  return new Promise((resolve) => {
+    const now = runner.snapshot()
+    if (test(now)) return resolve(now)
+    const off = runner.onChange((snapshot) => {
+      if (!test(snapshot)) return
+      off()
+      resolve(snapshot)
+    })
+  })
+}
+
+describe('a game played to its end', () => {
+  it('records each move and ends at checkmate', async () => {
+    const { runner } = game(['f3', 'g4'], ['e5', 'Qh4'])
+    const end = await runner.run()
+    expect(end.status).toBe('finished')
+    expect(end.result).toBe('0-1')
+    expect(end.termination).toBe('checkmate')
+    expect(end.moves.map((m) => m.san)).toEqual(['f3', 'e5', 'g4', 'Qh4#'])
+    expect(end.moves[3]).toMatchObject({
+      ply: 4,
+      color: 'b',
+      uci: 'd8h4',
+      legal: true,
+      source: 'player'
+    })
+    expect(isRated(end)).toBe(true)
+  })
+
+  it('adds up what each side spent', async () => {
+    const { runner } = game(['f3', 'g4'], ['e5', 'Qh4'])
+    const end = await runner.run()
+    expect(end.white.costUsd).toBeCloseTo(0.004)
+    expect(end.white.thinkingMs).toBe(14)
+  })
+
+  it('starts from the opening moves it was given', async () => {
+    const { runner, white } = game(['Nf3'], [], { openingMoves: ['e4', 'e5'], maxPlies: 3 })
+    const end = await runner.run()
+    expect(end.moves.map((m) => `${m.san}:${m.source}`)).toEqual([
+      'e4:opening',
+      'e5:opening',
+      'Nf3:player'
+    ])
+    expect(white.turns[0].moves).toHaveLength(2)
+    expect(end.termination).toBe('move-cap')
+    expect(end.result).toBe('1/2-1/2')
+  })
+
+  it('draws a position that comes up three times', async () => {
+    const shuffle = ['Nf3', 'Ng1', 'Nf3', 'Ng1']
+    const { runner } = game([...shuffle], ['Nf6', 'Ng8', 'Nf6', 'Ng8'])
+    const end = await runner.run()
+    expect(end.termination).toBe('threefold-repetition')
+    expect(end.moves).toHaveLength(8)
+  })
+})
+
+describe('an illegal move with the admin deciding', () => {
+  it('pauses and shows the move, with how the app reads it', async () => {
+    const { runner } = game(['Ne5'], [])
+    void runner.run()
+    const paused = await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    expect(paused.pendingIllegal).toMatchObject({
+      color: 'w',
+      moveText: 'Ne5',
+      reason: 'not-legal',
+      attemptNumber: 1
+    })
+    // Two knights could be meant and neither can reach e5, so the app cannot tell.
+    expect(paused.pendingIllegal?.reading).toBeUndefined()
+    runner.abort()
+  })
+
+  it('asks again on retry, telling the player which move was refused', async () => {
+    const { runner, white } = game(['Qh5', 'e4'], [], { maxPlies: 1 })
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.decideIllegal({ action: 'retry' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(white.turns[1].retry).toEqual({ moveText: 'Qh5' })
+    expect(end.moves[0].san).toBe('e4')
+    expect(end.moves[0].attempts).toMatchObject([{ moveText: 'Qh5', outcome: 'retried' }])
+    expect(end.white.illegalAttempts).toBe(1)
+    expect(isRated(end)).toBe(true)
+  })
+
+  it('plays the move anyway when told to, and stops counting the game', async () => {
+    const { runner, black } = game(['Qh5'], ['e5'], { maxPlies: 2 })
+    void runner.run()
+    const paused = await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    expect(paused.pendingIllegal?.reading).toMatchObject({ from: 'd1', to: 'h5' })
+    runner.decideIllegal({ action: 'play' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0]).toMatchObject({
+      san: 'Qd1-h5',
+      uci: 'd1h5',
+      legal: false,
+      source: 'player'
+    })
+    expect(end.moves[0].attempts).toMatchObject([{ outcome: 'played-anyway' }])
+    // The game carried on from the impossible position.
+    expect(black.turns[0].fen.startsWith('rnbqkbnr/pppppppp/8/7Q/')).toBe(true)
+    expect(end.flags.illegalPlayed).toBe(true)
+    expect(isRated(end)).toBe(false)
+  })
+
+  it('lets the admin make the move by hand when the app cannot read it', async () => {
+    const { runner } = game(['Ne5'], [], { maxPlies: 1 })
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.decideIllegal({ action: 'play', move: { from: 'g1', to: 'e5' } })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0]).toMatchObject({ san: 'Ng1-e5', legal: false, source: 'admin' })
+    expect(end.flags).toMatchObject({ illegalPlayed: true, adminAltered: true })
+  })
+
+  it('ends the game on forfeit and keeps the answers that led to it', async () => {
+    const { runner } = game(['Qh5'], [])
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.decideIllegal({ action: 'forfeit' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end).toMatchObject({ result: '0-1', termination: 'illegal-move-forfeit' })
+    expect(end.unplayedAttempts).toMatchObject({
+      color: 'w',
+      attempts: [{ moveText: 'Qh5', outcome: 'forfeited' }]
+    })
+    expect(isRated(end)).toBe(true)
+  })
+
+  it('treats a reply with no move in it as an illegal answer', async () => {
+    const { runner } = game([''], [])
+    void runner.run()
+    const paused = await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    expect(paused.pendingIllegal).toMatchObject({ moveText: '', reason: 'no-move-found' })
+    runner.abort()
+  })
+
+  it('ends the game when a king is taken after an illegal move stood', async () => {
+    const { runner } = game(['d1e8'], [])
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.decideIllegal({ action: 'play' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end).toMatchObject({ result: '1-0', termination: 'king-captured' })
+  })
+})
+
+describe('an illegal move with the automatic rule', () => {
+  it('retries up to the limit and then forfeits', async () => {
+    const { runner, white } = game(['Qh5', 'Qh5', 'Qh5'], [], {
+      illegalPolicy: { mode: 'auto', retries: 2 }
+    })
+    const end = await runner.run()
+    expect(white.turns).toHaveLength(3)
+    expect(end).toMatchObject({ result: '0-1', termination: 'illegal-move-forfeit' })
+    expect(end.unplayedAttempts?.attempts.map((a) => a.outcome)).toEqual([
+      'retried',
+      'retried',
+      'forfeited'
+    ])
+  })
+
+  it('carries on when a retry is legal', async () => {
+    const { runner } = game(['Qh5', 'e4'], [], {
+      illegalPolicy: { mode: 'auto', retries: 2 },
+      maxPlies: 1
+    })
+    const end = await runner.run()
+    expect(end.moves[0].san).toBe('e4')
+    expect(end.moves[0].attempts).toHaveLength(1)
+  })
+})
+
+describe('admin controls', () => {
+  it('waits in step mode until a step is allowed', async () => {
+    const { runner } = game(['e4'], ['e5'], { stepMode: true, maxPlies: 2 })
+    void runner.run()
+    const held = await until(runner, (s) => s.status === 'paused')
+    expect(held.moves).toHaveLength(0)
+    runner.step()
+    const afterOne = await until(runner, (s) => s.status === 'paused' && s.moves.length === 1)
+    expect(afterOne.moves[0].san).toBe('e4')
+    runner.setStepMode(false)
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves).toHaveLength(2)
+  })
+
+  it('pauses before the next move and resumes', async () => {
+    // White pauses the game from inside its own first move.
+    const made = game(
+      [
+        () => {
+          made.runner.pause()
+          return 'e4'
+        }
+      ],
+      ['e5'],
+      { maxPlies: 2 }
+    )
+    const runner = made.runner
+    void runner.run()
+    const held = await until(runner, (s) => s.status === 'paused')
+    expect(held.moves.map((m) => m.san)).toEqual(['e4'])
+    expect(made.black.turns).toHaveLength(0)
+    runner.resume()
+    expect((await until(runner, (s) => s.status === 'finished')).moves).toHaveLength(2)
+  })
+
+  it('plays a forced move in place of the one being thought about', async () => {
+    // White's script is empty, so its request hangs until it is cut short.
+    const { runner, black } = game([], ['e5'], { maxPlies: 2 })
+    void runner.run()
+    await until(runner, (s) => s.thinking?.color === 'w')
+    runner.forceMove({ from: 'd2', to: 'd4' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0]).toMatchObject({ san: 'd4', source: 'admin', legal: true })
+    expect(black.turns[0].moves[0].source).toBe('admin')
+    expect(end.flags.adminAltered).toBe(true)
+    expect(isRated(end)).toBe(false)
+  })
+
+  it('cancels a move being thought about, pauses, and asks again on resume', async () => {
+    const { runner, white } = game([], [], { maxPlies: 1 })
+    void runner.run()
+    await until(runner, (s) => s.thinking?.color === 'w')
+    runner.cancelThinking()
+    await until(runner, (s) => s.status === 'paused')
+    expect(white.turns).toHaveLength(1)
+    runner.resume()
+    await until(runner, (s) => s.thinking?.color === 'w')
+    expect(white.turns).toHaveLength(2)
+    runner.abort()
+  })
+
+  it('ends with the result the admin chooses', async () => {
+    const { runner } = game([], [])
+    void runner.run()
+    await until(runner, (s) => s.thinking !== undefined)
+    runner.adjudicate('1/2-1/2')
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end).toMatchObject({ result: '1/2-1/2', termination: 'admin-decision' })
+    expect(isRated(end)).toBe(false)
+  })
+
+  it('stops with no result on abort', async () => {
+    const { runner } = game([], [])
+    const running = runner.run()
+    await until(runner, (s) => s.thinking !== undefined)
+    runner.abort()
+    const end = await running
+    expect(end).toMatchObject({ status: 'interrupted', termination: 'aborted' })
+    expect(end.result).toBeUndefined()
+  })
+
+  it('takes back the last move', async () => {
+    const { runner, white } = game(['e4', 'd4'], [])
+    void runner.run()
+    await until(runner, (s) => s.thinking?.color === 'b')
+    expect(runner.takeBack()).toEqual({ ok: true })
+    await until(runner, (s) => s.moves.length === 1 && s.moves[0].san === 'd4')
+    expect(white.turns).toHaveLength(2)
+    expect(runner.snapshot().flags.adminAltered).toBe(true)
+    runner.abort()
+  })
+
+  it('refuses to take back while a seat plays blind', async () => {
+    const { runner } = game(['e4'], [], { white: modelSeat({ infoLevel: 'blind' }) })
+    void runner.run()
+    await until(runner, (s) => s.thinking?.color === 'b')
+    expect(runner.takeBack()).toMatchObject({ ok: false })
+    expect(runner.snapshot().moves).toHaveLength(1)
+    runner.abort()
+  })
+})
+
+describe('when a route has trouble', () => {
+  it('waits out a usage limit and asks again', async () => {
+    const waits: number[] = []
+    const { runner, white } = game(
+      [new RateLimitError('limit reached', 90_000), new RateLimitError('limit reached'), 'e4'],
+      [],
+      { maxPlies: 1 },
+      {
+        sleep: async (ms) => {
+          waits.push(ms)
+        }
+      }
+    )
+    const seen: string[] = []
+    runner.onChange((s) => seen.push(s.status))
+    const end = await runner.run()
+    // The route's own figure first, then the default of five minutes doubling.
+    expect(waits).toEqual([90_000, 600_000])
+    expect(seen).toContain('waiting-for-limit')
+    expect(white.turns).toHaveLength(3)
+    expect(end.moves[0].san).toBe('e4')
+  })
+
+  it('stops the game with the reason on any other failure', async () => {
+    const { runner } = game([new ProviderError('The key was refused.')], [])
+    const end = await runner.run()
+    expect(end).toMatchObject({ status: 'interrupted', termination: 'error' })
+    expect(end.statusNote).toContain('The key was refused.')
+    expect(isRated(end)).toBe(false)
+  })
+})

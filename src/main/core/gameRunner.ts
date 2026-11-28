@@ -1,0 +1,719 @@
+// One game, from first move to result. The runner owns the position and asks the two
+// players for moves in turn; everything the admin can do to a game is a method here.
+// It knows nothing about windows, files or which kind of player it is driving.
+
+import { randomUUID } from 'node:crypto'
+import {
+  START_FEN,
+  addUsage,
+  competitorKey,
+  competitorLabel,
+  isLlmRoute,
+  type Attempt,
+  type ChatEntry,
+  type Color,
+  type GameConfig,
+  type GameFlags,
+  type GameResult,
+  type GameSnapshot,
+  type GameStatus,
+  type MoveRecord,
+  type PendingIllegal,
+  type SeatState,
+  type SquareMove,
+  type Termination
+} from '@shared/types'
+import { forceMove, longNotation } from './board'
+import { legalMoves, playLine, positionStatus, repetitionKey, tryMove, turnOf } from './rules'
+import { readAsSquares } from './reading'
+import type { RetryFacts } from './prompts'
+import {
+  RateLimitError,
+  isAbort,
+  type ChatAnswer,
+  type ChatMode,
+  type Player,
+  type PlayerAnswer,
+  type TranscriptEntry,
+  type TurnRequest
+} from '../players/types'
+import { HumanPlayer } from '../players/simple'
+
+export type IllegalDecision =
+  | { action: 'retry' }
+  /** Let the move stand. `move` is given when the admin made it by hand. */
+  | { action: 'play'; move?: SquareMove }
+  | { action: 'forfeit' }
+
+export interface RunnerOptions {
+  id?: string
+  now?: () => number
+  /** Waits out a usage limit. Rejects if the signal fires first. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+}
+
+const FIVE_MINUTES = 5 * 60_000
+const ONE_HOUR = 60 * 60_000
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => {
+      clearTimeout(timer)
+      const error = new Error('The wait was aborted')
+      error.name = 'AbortError'
+      reject(error)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
+/** Why the request to a player was cut short. */
+type Interruption = 'force' | 'cancel' | 'stop' | 'take-back'
+
+export class GameRunner {
+  readonly id: string
+  private readonly now: () => number
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
+
+  private readonly startFen: string
+  private fen: string
+  private readonly moves: MoveRecord[] = []
+  private readonly seen = new Map<string, number>()
+
+  private status: GameStatus = 'ready'
+  private statusNote: string | undefined
+  private result: GameResult | undefined
+  private termination: Termination | undefined
+  private readonly flags: GameFlags = {}
+  private readonly seats: Record<Color, SeatState>
+  private thinking: { color: Color; since: number } | undefined
+  private pendingIllegal: PendingIllegal | undefined
+  private unplayedAttempts: { color: Color; attempts: Attempt[] } | undefined
+  private readonly chatLog: ChatEntry[] = []
+  private resumesAt: number | undefined
+  private readonly createdAt: number
+  private startedAt: number | undefined
+  private finishedAt: number | undefined
+
+  private paused = false
+  private stepMode: boolean
+  private steps = 0
+  private wake: (() => void) | null = null
+  private current: AbortController | null = null
+  private interruption: Interruption | null = null
+  private forced: SquareMove | null = null
+  private decide: ((decision: IllegalDecision) => void) | null = null
+  private started = false
+
+  private readonly changeListeners = new Set<(snapshot: GameSnapshot) => void>()
+  private readonly moveListeners = new Set<(move: MoveRecord, snapshot: GameSnapshot) => void>()
+
+  constructor(
+    readonly config: GameConfig,
+    private readonly players: Record<Color, Player>,
+    options: RunnerOptions = {}
+  ) {
+    this.id = options.id ?? randomUUID()
+    this.now = options.now ?? Date.now
+    this.sleep = options.sleep ?? defaultSleep
+    this.createdAt = this.now()
+    this.startFen = config.startFen ?? START_FEN
+    this.fen = this.startFen
+    this.stepMode = config.stepMode
+    this.seats = {
+      w: this.newSeat(config.white),
+      b: this.newSeat(config.black)
+    }
+    this.count(this.fen)
+    for (const move of playLine(this.startFen, config.openingMoves ?? [])) {
+      this.moves.push({
+        ply: this.moves.length + 1,
+        color: turnOf(this.fen),
+        san: move.san,
+        uci: move.uci,
+        fenBefore: this.fen,
+        fenAfter: move.fenAfter,
+        legal: true,
+        source: 'opening',
+        attempts: []
+      })
+      this.fen = move.fenAfter
+      this.count(this.fen)
+    }
+  }
+
+  private newSeat(spec: GameConfig['white']): SeatState {
+    return {
+      spec,
+      key: competitorKey(spec),
+      label: competitorLabel(spec),
+      costUsd: 0,
+      thinkingMs: 0,
+      illegalAttempts: 0
+    }
+  }
+
+  // ---- what the outside can watch -------------------------------------------------------
+
+  onChange(listener: (snapshot: GameSnapshot) => void): () => void {
+    this.changeListeners.add(listener)
+    return () => this.changeListeners.delete(listener)
+  }
+
+  onMove(listener: (move: MoveRecord, snapshot: GameSnapshot) => void): () => void {
+    this.moveListeners.add(listener)
+    return () => this.moveListeners.delete(listener)
+  }
+
+  snapshot(): GameSnapshot {
+    return {
+      id: this.id,
+      config: this.config,
+      status: this.status,
+      statusNote: this.statusNote,
+      fen: this.fen,
+      startFen: this.startFen,
+      turn: this.turn,
+      moves: this.moves.map((m) => ({ ...m })),
+      result: this.result,
+      termination: this.termination,
+      flags: { ...this.flags },
+      white: { ...this.seats.w },
+      black: { ...this.seats.b },
+      thinking: this.thinking,
+      pendingIllegal: this.pendingIllegal,
+      unplayedAttempts: this.unplayedAttempts,
+      chat: [...this.chatLog],
+      resumesAt: this.resumesAt,
+      createdAt: this.createdAt,
+      startedAt: this.startedAt,
+      finishedAt: this.finishedAt
+    }
+  }
+
+  /** Everything said to and by each model player. */
+  transcripts(): Record<Color, TranscriptEntry[]> {
+    return {
+      w: this.players.w.transcript?.() ?? [],
+      b: this.players.b.transcript?.() ?? []
+    }
+  }
+
+  /** Attaches the engine's view of a move once the analysis has it. */
+  setEval(ply: number, evaluation: MoveRecord['eval']): void {
+    const move = this.moves[ply - 1]
+    if (!move) return
+    move.eval = evaluation
+    this.changed()
+  }
+
+  private get turn(): Color {
+    return turnOf(this.fen)
+  }
+
+  private get over(): boolean {
+    return this.status === 'finished' || this.status === 'interrupted'
+  }
+
+  private changed(): void {
+    if (!this.changeListeners.size) return
+    const snapshot = this.snapshot()
+    for (const listener of this.changeListeners) listener(snapshot)
+  }
+
+  private set(status: GameStatus, note?: string): void {
+    this.status = status
+    this.statusNote = note
+    this.changed()
+  }
+
+  private count(fen: string): number {
+    const key = repetitionKey(fen)
+    const times = (this.seen.get(key) ?? 0) + 1
+    this.seen.set(key, times)
+    return times
+  }
+
+  // ---- the game itself ------------------------------------------------------------------
+
+  /** Plays the game to its end and returns the final state. */
+  async run(): Promise<GameSnapshot> {
+    if (this.started) throw new Error('This game has already been started')
+    this.started = true
+    this.startedAt = this.now()
+    this.checkPosition()
+    while (!this.over) {
+      await this.gate()
+      if (this.over) break
+      try {
+        await this.takeTurn()
+      } catch (error) {
+        if (this.over) break
+        const message = error instanceof Error ? error.message : String(error)
+        this.finish(undefined, 'error', `Stopped by an error: ${message}`)
+      }
+    }
+    await Promise.allSettled([this.players.w.dispose(), this.players.b.dispose()])
+    return this.snapshot()
+  }
+
+  /** Holds the game while it is paused, or in step mode until the admin allows a move. */
+  private async gate(): Promise<void> {
+    while (!this.over && this.steps === 0 && (this.paused || this.stepMode)) {
+      // The way to wake the game exists before anyone is told it is paused.
+      const woken = new Promise<void>((resolve) => (this.wake = resolve))
+      this.set(
+        'paused',
+        this.stepMode && !this.paused ? 'Step mode: waiting for the next step.' : undefined
+      )
+      await woken
+    }
+    if (this.steps > 0) this.steps--
+    if (!this.over) this.set('running')
+  }
+
+  private turnRequest(retry?: RetryFacts): TurnRequest {
+    return {
+      color: this.turn,
+      fen: this.fen,
+      customStartFen:
+        this.config.startFen && this.config.startFen !== START_FEN ? this.startFen : undefined,
+      moves: this.moves.map((m) => ({ ...m })),
+      legal: legalMoves(this.fen),
+      retry
+    }
+  }
+
+  /**
+   * Asks a player for a move, waiting out any usage limit. Returns null when the request was
+   * cut short by the admin; `this.interruption` says why.
+   */
+  private async ask(
+    player: Player,
+    color: Color,
+    retry?: RetryFacts
+  ): Promise<PlayerAnswer | null> {
+    const controller = new AbortController()
+    this.current = controller
+    this.interruption = null
+    this.thinking = { color, since: this.now() }
+    this.changed()
+    try {
+      for (let waits = 0; ; waits++) {
+        try {
+          return await player.requestMove(this.turnRequest(retry), controller.signal)
+        } catch (error) {
+          if (controller.signal.aborted || isAbort(error)) return null
+          if (!(error instanceof RateLimitError)) throw error
+          const wait = error.retryAfterMs ?? Math.min(ONE_HOUR, FIVE_MINUTES * 2 ** waits)
+          this.resumesAt = this.now() + wait
+          this.set('waiting-for-limit', `${this.seats[color].label}: ${error.message}`)
+          try {
+            await this.sleep(wait, controller.signal)
+          } catch {
+            return null
+          }
+          this.resumesAt = undefined
+          this.thinking = { color, since: this.now() }
+          this.set('running')
+        }
+      }
+    } finally {
+      this.current = null
+      this.thinking = undefined
+      this.resumesAt = undefined
+    }
+  }
+
+  private account(
+    color: Color,
+    answer: { usage?: PlayerAnswer['usage']; costUsd?: number; durationMs?: number }
+  ): void {
+    const seat = this.seats[color]
+    seat.usage = addUsage(seat.usage, answer.usage)
+    seat.thinkingMs += answer.durationMs ?? 0
+    if (answer.costUsd === undefined) {
+      // Only the paid routes can have a cost that is not known.
+      if (answer.usage && seat.spec.route.endsWith('-api')) seat.costUnknown = true
+    } else {
+      seat.costUsd += answer.costUsd
+    }
+  }
+
+  private async takeTurn(): Promise<void> {
+    const color = this.turn
+    const player = this.players[color]
+    const attempts: Attempt[] = []
+    let retry: RetryFacts | undefined
+
+    for (;;) {
+      const answer = await this.ask(player, color, retry)
+
+      if (!answer) {
+        const why = this.interruption
+        this.interruption = null
+        if (why === 'force' && this.forced) {
+          const move = this.forced
+          this.forced = null
+          this.playSquares(color, move, 'admin', undefined, attempts)
+          return
+        }
+        if (why === 'stop') return
+        if (why === 'take-back') return
+        // Cancelled: hold the game. The same turn is asked again when it resumes.
+        this.paused = true
+        return
+      }
+
+      this.account(color, answer)
+      if (answer.toolUse?.length) {
+        this.flags.toolUse = true
+        this.statusNote = `${this.seats[color].label} used a tool (${answer.toolUse.join(', ')}). The game no longer counts for ratings.`
+      }
+
+      const legal = answer.moveText ? tryMove(this.fen, answer.moveText) : null
+      if (legal) {
+        this.apply({
+          color,
+          san: legal.san,
+          uci: legal.uci,
+          fenAfter: legal.fenAfter,
+          legal: true,
+          source: 'player',
+          answer,
+          attempts
+        })
+        return
+      }
+
+      if (player instanceof HumanPlayer) continue // The board only offers legal moves; ask again.
+      if (!isLlmRoute(player.seat.route)) {
+        throw new Error(
+          `${this.seats[color].label} gave "${answer.moveText}", which is not a legal move`
+        )
+      }
+
+      this.seats[color].illegalAttempts++
+      const attempt: Attempt = {
+        moveText: answer.moveText,
+        reason: answer.moveText ? 'not-legal' : 'no-move-found',
+        rawReply: answer.rawReply,
+        durationMs: answer.durationMs,
+        usage: answer.usage,
+        costUsd: answer.costUsd,
+        outcome: 'retried'
+      }
+      const attemptNumber = attempts.length + 1
+
+      let decision: IllegalDecision
+      if (this.config.illegalPolicy.mode === 'auto') {
+        decision =
+          attemptNumber > this.config.illegalPolicy.retries
+            ? { action: 'forfeit' }
+            : { action: 'retry' }
+      } else {
+        this.pendingIllegal = {
+          color,
+          moveText: attempt.moveText,
+          reason: attempt.reason,
+          rawReply: attempt.rawReply,
+          reading: attempt.moveText
+            ? (readAsSquares(this.fen, attempt.moveText) ?? undefined)
+            : undefined,
+          attemptNumber
+        }
+        // The way to answer exists before anyone is told there is a question.
+        const decided = new Promise<IllegalDecision>((resolve) => (this.decide = resolve))
+        this.set('awaiting-illegal-decision')
+        decision = await decided
+        const reading = this.pendingIllegal?.reading
+        this.decide = null
+        this.pendingIllegal = undefined
+        if (this.over) return
+        if (this.interruption === 'take-back') {
+          // The position this answer was for is gone.
+          this.interruption = null
+          return
+        }
+        if (decision.action === 'play') {
+          const move = decision.move ?? reading
+          if (move) {
+            attempts.push({ ...attempt, outcome: 'played-anyway' })
+            this.status = 'running'
+            if (decision.move) this.playSquares(color, move, 'admin', undefined, attempts)
+            else this.playSquares(color, move, 'player', answer, attempts)
+            return
+          }
+          // Nothing to play: the app could not read the move and no squares were given.
+          decision = { action: 'retry' }
+        }
+        this.status = 'running'
+      }
+
+      if (decision.action === 'forfeit') {
+        attempts.push({ ...attempt, outcome: 'forfeited' })
+        this.unplayedAttempts = { color, attempts }
+        this.finish(color === 'w' ? '0-1' : '1-0', 'illegal-move-forfeit')
+        return
+      }
+      attempts.push(attempt)
+      retry = { moveText: attempt.moveText }
+      this.changed()
+    }
+  }
+
+  /**
+   * Plays a move given as squares, whether or not the rules allow it: a move the admin made,
+   * or a player's illegal move the admin let stand.
+   */
+  private playSquares(
+    color: Color,
+    move: SquareMove,
+    source: 'admin' | 'player',
+    answer: PlayerAnswer | undefined,
+    attempts: Attempt[]
+  ): void {
+    if (source === 'admin') this.flags.adminAltered = true
+    const legal = tryMove(this.fen, move.from + move.to + (move.promotion ?? ''))
+    if (legal) {
+      this.apply({
+        color,
+        san: legal.san,
+        uci: legal.uci,
+        fenAfter: legal.fenAfter,
+        legal: true,
+        source,
+        answer,
+        attempts
+      })
+      return
+    }
+    const fenAfter = forceMove(this.fen, move)
+    if (!fenAfter) throw new Error(`There is no piece on ${move.from} to move`)
+    this.flags.illegalPlayed = true
+    this.apply({
+      color,
+      san: longNotation(this.fen, move),
+      uci: move.from + move.to + (move.promotion ?? ''),
+      fenAfter,
+      legal: false,
+      source,
+      answer,
+      attempts
+    })
+  }
+
+  private apply(input: {
+    color: Color
+    san: string
+    uci: string
+    fenAfter: string
+    legal: boolean
+    source: MoveRecord['source']
+    answer?: PlayerAnswer
+    attempts: Attempt[]
+  }): void {
+    const record: MoveRecord = {
+      ply: this.moves.length + 1,
+      color: input.color,
+      san: input.san,
+      uci: input.uci,
+      fenBefore: this.fen,
+      fenAfter: input.fenAfter,
+      legal: input.legal,
+      source: input.source,
+      rawReply: input.answer?.rawReply,
+      comment: input.answer?.comment,
+      reasoningSummary: input.answer?.reasoningSummary,
+      durationMs: input.answer?.durationMs,
+      usage: input.answer?.usage,
+      costUsd: input.answer?.costUsd,
+      attempts: input.attempts
+    }
+    this.moves.push(record)
+    this.fen = input.fenAfter
+    const times = this.count(this.fen)
+    this.checkPosition(times)
+    const snapshot = this.snapshot()
+    for (const listener of this.moveListeners) listener({ ...record }, snapshot)
+    this.changed()
+  }
+
+  private checkPosition(timesSeen = 1): void {
+    if (this.over) return
+    let status: ReturnType<typeof positionStatus>
+    try {
+      status = positionStatus(this.fen)
+    } catch {
+      // A position no game can reach, after an illegal move was let stand: play on.
+      status = { over: false }
+    }
+    if (status.over) return this.finish(status.result, status.termination)
+    if (timesSeen >= 3) return this.finish('1/2-1/2', 'threefold-repetition')
+    if (this.moves.length >= this.config.maxPlies) return this.finish('1/2-1/2', 'move-cap')
+  }
+
+  private finish(result: GameResult | undefined, termination: Termination, note?: string): void {
+    if (this.over) return
+    this.result = result
+    this.termination = termination
+    this.finishedAt = this.now()
+    this.pendingIllegal = undefined
+    this.thinking = undefined
+    this.set(result ? 'finished' : 'interrupted', note)
+    this.wake?.()
+    this.decide?.({ action: 'retry' })
+    this.current?.abort()
+  }
+
+  // ---- what the admin can do ------------------------------------------------------------
+
+  /** Takes effect before the next move; a move already being thought about is still played. */
+  pause(): void {
+    if (this.over) return
+    this.paused = true
+    this.changed()
+  }
+
+  resume(): void {
+    this.paused = false
+    this.wake?.()
+    this.wake = null
+  }
+
+  setStepMode(on: boolean): void {
+    this.stepMode = on
+    if (!on) {
+      this.wake?.()
+      this.wake = null
+    }
+    this.changed()
+  }
+
+  /** Allows one move, in step mode or while paused. */
+  step(): void {
+    if (this.over || this.current) return
+    this.steps++
+    this.wake?.()
+    this.wake = null
+  }
+
+  /** Stops waiting for the move being thought about and pauses. The turn is asked again on resume. */
+  cancelThinking(): void {
+    if (!this.current) return
+    this.interruption = 'cancel'
+    this.current.abort()
+  }
+
+  /** Answers an illegal move that is waiting for a decision. */
+  decideIllegal(decision: IllegalDecision): boolean {
+    if (!this.decide) return false
+    this.decide(decision)
+    return true
+  }
+
+  /** Plays a move for the side to move, legal or not. */
+  forceMove(move: SquareMove): void {
+    if (this.over) return
+    if (this.decide) {
+      this.decide({ action: 'play', move })
+      return
+    }
+    if (this.current) {
+      this.forced = move
+      this.interruption = 'force'
+      this.current.abort()
+      return
+    }
+    this.playSquares(this.turn, move, 'admin', undefined, [])
+  }
+
+  /** A person's move from the board. False when it is not a person's turn. */
+  humanMove(move: SquareMove): boolean {
+    const player = this.players[this.turn]
+    return player instanceof HumanPlayer && player.submit(move)
+  }
+
+  /** Ends the game with a result the admin chose. */
+  adjudicate(result: GameResult): void {
+    if (this.over) return
+    this.flags.adminAltered = true
+    this.interruption = 'stop'
+    this.finish(result, 'admin-decision')
+  }
+
+  /** Stops the game with no result. */
+  abort(): void {
+    if (this.over) return
+    this.interruption = 'stop'
+    this.finish(undefined, 'aborted')
+  }
+
+  /**
+   * Takes back the last move. Not possible while a seat plays blind: its conversation
+   * already holds the move and cannot be rewound.
+   */
+  takeBack(): { ok: true } | { ok: false; why: string } {
+    if (this.over) return { ok: false, why: 'The game is over.' }
+    const last = this.moves[this.moves.length - 1]
+    if (!last || last.source === 'opening')
+      return { ok: false, why: 'There is no move to take back.' }
+    for (const seat of [this.seats.w, this.seats.b]) {
+      if (isLlmRoute(seat.spec.route) && (seat.spec.infoLevel ?? 'board') === 'blind') {
+        return {
+          ok: false,
+          why: `${seat.label} plays blind, so its memory of the move cannot be undone.`
+        }
+      }
+    }
+    const key = repetitionKey(this.fen)
+    this.seen.set(key, Math.max(0, (this.seen.get(key) ?? 1) - 1))
+    this.moves.pop()
+    this.fen = last.fenBefore
+    this.flags.adminAltered = true
+    if (this.decide) {
+      this.interruption = 'take-back'
+      this.pendingIllegal = undefined
+      this.decide({ action: 'retry' })
+    }
+    if (this.current) {
+      this.interruption = 'take-back'
+      this.current.abort()
+    }
+    this.changed()
+    return { ok: true }
+  }
+
+  /** Talks to a model player. */
+  async chat(color: Color, message: string, mode: ChatMode): Promise<ChatAnswer> {
+    const player = this.players[color]
+    if (!player.chat) throw new Error(`${this.seats[color].label} cannot be talked to.`)
+    if (mode === 'game') {
+      if (this.thinking?.color === color) {
+        throw new Error(
+          'Wait until it has moved, or pause the game, before speaking into its game.'
+        )
+      }
+      this.flags.interfered = true
+    }
+    this.chatLog.push({ at: this.now(), color, mode, from: 'admin', text: message })
+    this.changed()
+    const request = { ...this.turnRequest(), color }
+    const answer = await player.chat(message, mode, request)
+    this.account(color, { usage: answer.usage, costUsd: answer.costUsd })
+    this.chatLog.push({
+      at: this.now(),
+      color,
+      mode,
+      from: 'model',
+      text: answer.queued ? 'It will see this note with its next move.' : answer.text
+    })
+    this.changed()
+    return answer
+  }
+}
