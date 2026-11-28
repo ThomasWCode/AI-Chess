@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   colorName,
+  isLlmRoute,
   gameAccuracy,
   seatDetail,
   seatTitle,
@@ -14,6 +15,7 @@ import {
   type SquareMove
 } from '@shared/types'
 import { Board, type BoardArrow } from '../components/Board'
+import { ChatPanel } from '../components/Chat'
 import { EvalBar, EvalGraph, Verdict } from '../components/Eval'
 import { useNow, useStored } from '../lib/hooks'
 import {
@@ -37,6 +39,8 @@ function SeatPlate(props: {
   game: GameSnapshot
   /** The average accuracy of this side's moves, when the engine's view is being shown. */
   accuracy?: number
+  /** Opens a conversation with this seat; absent for a seat that cannot be talked to. */
+  onTalk?: () => void
 }): React.JSX.Element {
   const { color, seat, game } = props
   const thinking = game.thinking?.color === color ? game.thinking : undefined
@@ -62,6 +66,11 @@ function SeatPlate(props: {
         <div className="plate-clock" title="Time spent thinking so far">
           {clock(elapsed)}
         </div>
+        {props.onTalk && (
+          <button className="plate-talk" onClick={props.onTalk}>
+            Talk
+          </button>
+        )}
       </div>
       <dl className="plate-facts">
         {cost && (
@@ -341,6 +350,7 @@ export function LiveGame(props: {
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [talkingTo, setTalkingTo] = useState<Color | null>(null)
   const now = useNow(game.status === 'waiting-for-limit')
 
   const pendingKey = game.pendingIllegal
@@ -396,6 +406,11 @@ export function LiveGame(props: {
     game.black.spec.route === 'human' && game.white.spec.route !== 'human' ? 'b' : 'w'
   const top: Color = bottom === 'w' ? 'b' : 'w'
   const unrated = over ? unratedReason(game) : null
+
+  // Only a model can be talked to, and only while its game is still in the app's memory:
+  // one taken out of the library has no conversation left to continue.
+  const talkable = (color: Color): boolean =>
+    props.context === 'play' && isLlmRoute((color === 'w' ? game.white : game.black).spec.route)
 
   const hasEval = game.moves.some((m) => m.eval)
   const accuracy = showEval ? gameAccuracy(game.moves) : { w: undefined, b: undefined }
@@ -487,11 +502,20 @@ export function LiveGame(props: {
           seat={top === 'w' ? game.white : game.black}
           game={game}
           accuracy={accuracy[top]}
+          onTalk={talkable(top) ? () => setTalkingTo(top) : undefined}
         />
         <IllegalPanel game={game} byHand={byHand} setByHand={setByHand} act={act} />
-        <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />
-        {showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
-        <div className="game-nav" role="group" aria-label="Step through the moves">
+        {talkingTo && (
+          <ChatPanel game={game} color={talkingTo} onClose={() => setTalkingTo(null)} />
+        )}
+        {!talkingTo && <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />}
+        {!talkingTo && showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
+        <div
+          className="game-nav"
+          role="group"
+          aria-label="Step through the moves"
+          data-hidden={talkingTo !== null || undefined}
+        >
           {/* Signs to look at, words for a screen reader: four long words would not fit the row. */}
           <button
             onClick={() => go(0)}
@@ -550,6 +574,7 @@ export function LiveGame(props: {
           seat={bottom === 'w' ? game.white : game.black}
           game={game}
           accuracy={accuracy[bottom]}
+          onTalk={talkable(bottom) ? () => setTalkingTo(bottom) : undefined}
         />
       </aside>
 

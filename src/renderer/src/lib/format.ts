@@ -83,7 +83,9 @@ export function evalLabel(e: Pick<MoveEval, 'cp' | 'mate' | 'win'>): string {
     return `${e.mate > 0 ? '+' : '-'}M${Math.abs(e.mate)}`
   }
   if (e.cp === undefined) return e.win === 50 ? '0.0' : e.win > 50 ? '+' : '-'
-  const pawns = e.cp / 100
+  // Rounded first, so a hair's advantage reads as level and not as `-0.0`.
+  const pawns = Math.round(e.cp / 10) / 10
+  if (pawns === 0) return '0.0'
   return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`
 }
 

@@ -35,10 +35,12 @@ const ROUTE_NOTES: Record<Route, string> = {
 
 const OTHER = '__other__'
 
-function SeatPicker(props: {
+export function SeatPicker(props: {
   side: string
   seat: SeatSpec
   status: RouteStatus | null
+  /** The kinds of player on offer; all of them unless told otherwise. */
+  routes?: Route[]
   onChange: (seat: SeatSpec) => void
 }): React.JSX.Element {
   const { seat, onChange } = props
@@ -120,7 +122,7 @@ function SeatPicker(props: {
             )
           }}
         >
-          {ROUTES.map((route) => (
+          {(props.routes ?? ROUTES).map((route) => (
             <option key={route} value={route}>
               {routeName(route)}
             </option>

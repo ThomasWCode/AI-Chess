@@ -4,6 +4,7 @@ import type { GameSnapshot, RouteStatus } from '@shared/types'
 import { useGame } from './lib/hooks'
 import { Library } from './pages/Library'
 import { LiveGame } from './pages/LiveGame'
+import { Series } from './pages/Series'
 import { Setup } from './pages/Setup'
 
 type PageId = 'play' | 'library' | 'series' | 'rankings' | 'settings'
@@ -162,6 +163,20 @@ function App(): React.JSX.Element {
               <Setup onStarted={setGameId} />
             ) : pageId === 'library' ? (
               <Library onOpen={setLibraryId} />
+            ) : pageId === 'series' ? (
+              <Series
+                status={routes}
+                onOpenGame={(id, playing) => {
+                  // A game still being played is watched; a finished one is replayed.
+                  if (playing) {
+                    setGameId(id)
+                    setPageId('play')
+                  } else {
+                    setLibraryId(id)
+                    setPageId('library')
+                  }
+                }}
+              />
             ) : pageId === 'settings' ? (
               <Settings />
             ) : (

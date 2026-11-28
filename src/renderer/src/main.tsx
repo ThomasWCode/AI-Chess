@@ -6,6 +6,7 @@ import './assets/shell.css'
 import './assets/controls.css'
 import './assets/game.css'
 import './assets/library.css'
+import './assets/series.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
