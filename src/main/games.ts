@@ -1,0 +1,212 @@
+// The games being played right now. Starts them, passes on what the admin does, saves them
+// as they go, and tells the UI about every change.
+
+import { randomUUID } from 'node:crypto'
+import {
+  type ChatEntry,
+  type Color,
+  type GameAction,
+  type GameConfig,
+  type GameSnapshot,
+  type GameView,
+  type Outcome,
+  type SeatSpec
+} from '@shared/types'
+import { GameRunner } from './core/gameRunner'
+import { inCheck, isValidStartFen, legalDestinations, playLine } from './core/rules'
+import { START_FEN, isLlmRoute } from '@shared/types'
+import { createPlayer, type PlayerDeps } from './players/factory'
+import type { Store } from './store/store'
+
+export interface GameManagerDeps {
+  store: Store
+  /** Read each time a game starts, so a change in Settings applies to the next game. */
+  playerDeps: (config: GameConfig) => PlayerDeps
+  onUpdate: (view: GameView) => void
+  /** Called with a game's final state. */
+  onFinished?: (game: GameSnapshot, seriesId?: string) => void
+  /** Called after every move, for the engine to look at it. */
+  onMove?: (runner: GameRunner, ply: number) => void
+}
+
+function fail(error: unknown): { ok: false; error: string } {
+  return { ok: false, error: error instanceof Error ? error.message : String(error) }
+}
+
+export function toView(game: GameSnapshot): GameView {
+  const live = game.status !== 'finished' && game.status !== 'interrupted'
+  let destinations: Record<string, string[]> = {}
+  let check = false
+  try {
+    if (live) destinations = legalDestinations(game.fen)
+    check = inCheck(game.fen)
+  } catch {
+    // A position no game can reach, after an illegal move was let stand.
+  }
+  return { game, destinations, check }
+}
+
+function checkSeat(seat: SeatSpec, side: string): void {
+  if (isLlmRoute(seat.route) && !seat.model) throw new Error(`${side} has no model chosen.`)
+}
+
+/** Refuses a game that could not be played, with the reason in words. */
+export function checkConfig(config: GameConfig): void {
+  checkSeat(config.white, 'White')
+  checkSeat(config.black, 'Black')
+  const start = config.startFen ?? START_FEN
+  const valid = isValidStartFen(start)
+  if (!valid.ok) throw new Error(`The starting position is not valid: ${valid.error}`)
+  playLine(start, config.openingMoves ?? [])
+  if (!(config.maxPlies >= 1)) throw new Error('The move cap must be at least 1.')
+  if (config.illegalPolicy.mode === 'auto' && !(config.illegalPolicy.retries >= 0)) {
+    throw new Error('The number of retries cannot be negative.')
+  }
+}
+
+export class GameManager {
+  private readonly runners = new Map<string, GameRunner>()
+  private readonly series = new Map<string, string>()
+
+  constructor(private readonly deps: GameManagerDeps) {}
+
+  /** Starts a game and returns its id, or the reason it could not start. */
+  start(config: GameConfig, seriesId?: string): Outcome<string> {
+    let runner: GameRunner
+    const id = randomUUID()
+    try {
+      checkConfig(config)
+      const playerDeps = this.deps.playerDeps(config)
+      runner = new GameRunner(
+        config,
+        {
+          w: createPlayer(config.white, 'w', id, playerDeps),
+          b: createPlayer(config.black, 'b', id, playerDeps)
+        },
+        { id }
+      )
+    } catch (error) {
+      return fail(error)
+    }
+
+    this.runners.set(id, runner)
+    if (seriesId) this.series.set(id, seriesId)
+    const save = (game: GameSnapshot): void => {
+      try {
+        this.deps.store.saveGame(game, runner.transcripts(), seriesId)
+      } catch (error) {
+        console.error('Could not save the game:', error instanceof Error ? error.message : error)
+      }
+    }
+    runner.onChange((game) => this.deps.onUpdate(toView(game)))
+    runner.onMove((move, game) => {
+      save(game)
+      this.deps.onMove?.(runner, move.ply)
+    })
+    save(runner.snapshot())
+    void runner.run().then((game) => {
+      save(game)
+      this.deps.onFinished?.(game, seriesId)
+    })
+    return { ok: true, value: id }
+  }
+
+  runner(id: string): GameRunner | undefined {
+    return this.runners.get(id)
+  }
+
+  /** Saves a game again, after the engine has added to it. */
+  resave(id: string): void {
+    const runner = this.runners.get(id)
+    if (!runner) return
+    try {
+      this.deps.store.saveGame(runner.snapshot(), runner.transcripts(), this.series.get(id))
+    } catch (error) {
+      console.error('Could not save the game:', error instanceof Error ? error.message : error)
+    }
+  }
+
+  view(id: string): GameView | null {
+    const runner = this.runners.get(id)
+    if (runner) return toView(runner.snapshot())
+    const stored = this.deps.store.loadGame(id)
+    return stored ? toView(stored.game) : null
+  }
+
+  /** Games still being played, newest first. */
+  active(): GameView[] {
+    return [...this.runners.values()]
+      .map((runner) => runner.snapshot())
+      .filter((game) => game.status !== 'finished' && game.status !== 'interrupted')
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(toView)
+  }
+
+  act(id: string, action: GameAction): Outcome {
+    const runner = this.runners.get(id)
+    if (!runner) return { ok: false, error: 'That game is not being played.' }
+    try {
+      switch (action.type) {
+        case 'pause':
+          runner.pause()
+          break
+        case 'resume':
+          runner.resume()
+          break
+        case 'step':
+          runner.step()
+          break
+        case 'set-step-mode':
+          runner.setStepMode(action.on)
+          break
+        case 'cancel-thinking':
+          runner.cancelThinking()
+          break
+        case 'decide-illegal':
+          if (!runner.decideIllegal(action.decision)) {
+            return { ok: false, error: 'No illegal move is waiting for a decision.' }
+          }
+          break
+        case 'force-move':
+          runner.forceMove(action.move)
+          break
+        case 'human-move':
+          if (!runner.humanMove(action.move))
+            return { ok: false, error: 'It is not a person’s turn.' }
+          break
+        case 'adjudicate':
+          runner.adjudicate(action.result)
+          break
+        case 'abort':
+          runner.abort()
+          break
+        case 'take-back': {
+          const taken = runner.takeBack()
+          if (!taken.ok) return { ok: false, error: taken.why }
+          this.resave(id)
+          break
+        }
+      }
+      return { ok: true }
+    } catch (error) {
+      return fail(error)
+    }
+  }
+
+  async chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome> {
+    const runner = this.runners.get(id)
+    if (!runner) return { ok: false, error: 'That game is not being played.' }
+    try {
+      await runner.chat(color, message, mode)
+      this.resave(id)
+      return { ok: true }
+    } catch (error) {
+      return fail(error)
+    }
+  }
+
+  /** Stops every game, for when the app closes. */
+  abortAll(): void {
+    for (const runner of this.runners.values()) runner.abort()
+  }
+}

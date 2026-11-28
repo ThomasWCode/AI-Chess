@@ -185,7 +185,6 @@ export class LlmPlayer implements Player {
   }
 
   async dispose(): Promise<void> {
-    this.session = null
-    this.side = null
+    // The conversations are kept, so the model can still be asked about the game once it is over.
   }
 }

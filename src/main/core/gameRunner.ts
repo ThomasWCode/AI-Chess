@@ -17,6 +17,7 @@ import {
   type GameResult,
   type GameSnapshot,
   type GameStatus,
+  type IllegalDecision,
   type MoveRecord,
   type PendingIllegal,
   type SeatState,
@@ -39,11 +40,7 @@ import {
 } from '../players/types'
 import { HumanPlayer } from '../players/simple'
 
-export type IllegalDecision =
-  | { action: 'retry' }
-  /** Let the move stand. `move` is given when the admin made it by hand. */
-  | { action: 'play'; move?: SquareMove }
-  | { action: 'forfeit' }
+export type { IllegalDecision }
 
 export interface RunnerOptions {
   id?: string

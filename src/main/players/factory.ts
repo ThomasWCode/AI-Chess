@@ -9,6 +9,7 @@ import type { PriceRow } from './api/pricing'
 import { ClaudeCliBackend } from './cli/claudeCli'
 import { CodexCliBackend } from './cli/codexCli'
 import { LlmPlayer } from './llmPlayer'
+import { isScripted, scriptedBackend } from '../testing/scriptedRoute'
 import { HumanPlayer, RandomPlayer } from './simple'
 import { ProviderError, type LlmBackend, type Player } from './types'
 
@@ -31,6 +32,7 @@ function need(value: string | undefined, what: string): string {
 
 function backendFor(seat: SeatSpec, color: Color, gameId: string, deps: PlayerDeps): LlmBackend {
   const model = need(seat.model, 'model')
+  if (isScripted(model)) return scriptedBackend(model)
   const cwd = join(deps.sessionsDir, gameId, color === 'w' ? 'white' : 'black')
   switch (seat.route) {
     case 'claude-cli':

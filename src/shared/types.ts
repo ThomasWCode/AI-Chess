@@ -104,6 +104,20 @@ export function competitorLabel(seat: SeatSpec): string {
   }
 }
 
+/** The short name of who is in a seat: the model, the engine, or the person. */
+export function seatTitle(seat: SeatSpec): string {
+  return isLlmRoute(seat.route) ? (seat.model ?? '?') : competitorLabel(seat)
+}
+
+/** How a model seat is set up, in words: `Anthropic API, low effort, told the board`. Empty for other seats. */
+export function seatDetail(seat: SeatSpec): string {
+  if (!isLlmRoute(seat.route)) return ''
+  const level = INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.name.toLowerCase()
+  return [routeName(seat.route), seat.effort ? `${seat.effort} effort` : '', level]
+    .filter(Boolean)
+    .join(', ')
+}
+
 /** What happens when a model gives an illegal move. */
 export type IllegalPolicy =
   /** Pause and let the admin choose: retry, play it anyway, or forfeit. */
@@ -380,3 +394,53 @@ export interface GameSummary {
   flags: GameFlags
   seriesId?: string
 }
+
+/** A model a route offers, for the setup screen. */
+export interface ModelChoice {
+  id: string
+  name: string
+  /** The reasoning efforts it takes; empty when it takes none. */
+  efforts: string[]
+  defaultEffort?: string
+}
+
+/** What is set up on this computer, so the setup screen can say what is missing. */
+export interface RouteStatus {
+  anthropicKey: boolean
+  openaiKey: boolean
+  /** Whether a chess engine was found. */
+  engine: boolean
+}
+
+/** A game with what the board needs to let someone move on it. */
+export interface GameView {
+  game: GameSnapshot
+  /** For the position on the board: each square a piece can move from, and where to. */
+  destinations: Record<string, string[]>
+  /** Whether the side to move is in check. */
+  check: boolean
+}
+
+/** The admin's answer to an illegal move. */
+export type IllegalDecision =
+  | { action: 'retry' }
+  /** Let the move stand. `move` is given when the admin made it by hand. */
+  | { action: 'play'; move?: SquareMove }
+  | { action: 'forfeit' }
+
+/** Everything the admin can do to a running game. */
+export type GameAction =
+  | { type: 'pause' }
+  | { type: 'resume' }
+  | { type: 'step' }
+  | { type: 'set-step-mode'; on: boolean }
+  | { type: 'cancel-thinking' }
+  | { type: 'decide-illegal'; decision: IllegalDecision }
+  | { type: 'force-move'; move: SquareMove }
+  | { type: 'human-move'; move: SquareMove }
+  | { type: 'adjudicate'; result: GameResult }
+  | { type: 'abort' }
+  | { type: 'take-back' }
+
+export type Outcome<T = undefined> =
+  ({ ok: true } & (T extends undefined ? unknown : { value: T })) | { ok: false; error: string }

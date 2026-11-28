@@ -1,0 +1,52 @@
+// A stand-in model for end-to-end checks of the app, so the whole UI can be driven without
+// calling a real model. Only used when the app is started with AI_CHESS_E2E=1, and only for a
+// seat whose model id starts with `script:`.
+//
+//   script:Qh5|e4      answers "MOVE: Qh5", then "MOVE: e4", then the first legal move it is
+//                      shown each turn (so seat it at the "board and legal moves" level)
+
+import type { LlmBackend, LlmReply, LlmSession } from '../players/types'
+
+const PREFIX = 'script:'
+
+export function isScripted(model: string | undefined): boolean {
+  return process.env['AI_CHESS_E2E'] === '1' && Boolean(model?.startsWith(PREFIX))
+}
+
+function firstLegalMove(message: string): string {
+  const listed = /Legal moves: ([^\n]+)/.exec(message)
+  return listed ? listed[1].split(',')[0].trim() : ''
+}
+
+export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
+  const script = model
+    .slice(PREFIX.length)
+    .split('|')
+    .filter((part) => part.length > 0)
+  const session: LlmSession = {
+    send: (message, signal) =>
+      new Promise<LlmReply>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const move = script.length ? script.shift()! : firstLegalMove(message)
+          resolve({
+            text: `MOVE: ${move}`,
+            durationMs: delayMs,
+            usage: { inputTokens: 120, outputTokens: 8 },
+            costUsd: 0.0004
+          })
+        }, delayMs)
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            const error = new Error('The request was aborted')
+            error.name = 'AbortError'
+            reject(error)
+          },
+          { once: true }
+        )
+      }),
+    fork: () => session
+  }
+  return { openSession: () => session }
+}
