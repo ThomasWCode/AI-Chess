@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_MAX_PLIES, isRated, type GameConfig, type GameSnapshot } from '@shared/types'
 import { GameRunner } from './gameRunner'
 import { ProviderError, RateLimitError } from '../players/types'
+import { RandomPlayer, seededRandom } from '../players/simple'
 import { ScriptedPlayer, modelSeat } from '../testing/fakes'
 
 function config(over: Partial<GameConfig> = {}): GameConfig {
@@ -382,5 +383,32 @@ describe('repetition from a typed-in starting position', () => {
     const end = await runner.run()
     expect(end.termination).toBe('threefold-repetition')
     expect(end.moves).toHaveLength(8)
+  })
+})
+
+describe('players that answer at once', () => {
+  it('still leave room for the admin between moves', async () => {
+    const cfg = config({ white: { route: 'random' }, black: { route: 'random' } })
+    const runner = new GameRunner(cfg, {
+      w: new RandomPlayer(cfg.white, seededRandom(1)),
+      b: new RandomPlayer(cfg.black, seededRandom(2))
+    })
+    const running = runner.run()
+    // One turn of the event loop: a click on Abort would arrive like this.
+    await new Promise((resolve) => setImmediate(resolve))
+    runner.abort()
+    const end = await running
+    expect(end.status).toBe('interrupted')
+    expect(end.moves.length).toBeLessThan(10)
+  })
+
+  it('says in its state whether step mode is on', async () => {
+    const { runner } = game([], [], { stepMode: true })
+    void runner.run()
+    await until(runner, (s) => s.status === 'paused')
+    expect(runner.snapshot().stepMode).toBe(true)
+    runner.setStepMode(false)
+    expect(runner.snapshot().stepMode).toBe(false)
+    runner.abort()
   })
 })

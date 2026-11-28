@@ -173,6 +173,7 @@ export class GameRunner {
       config: this.config,
       status: this.status,
       statusNote: this.statusNote,
+      stepMode: this.stepMode,
       fen: this.fen,
       startFen: this.startFen,
       turn: this.turn,
@@ -255,6 +256,9 @@ export class GameRunner {
         const message = error instanceof Error ? error.message : String(error)
         this.finish(undefined, 'error', `Stopped by an error: ${message}`)
       }
+      // Two players that answer at once (the random mover, say) would otherwise play the whole
+      // game without anything else in the process getting a turn, a pause or an abort included.
+      await new Promise<void>((resolve) => setImmediate(resolve))
     }
     await Promise.allSettled([this.players.w.dispose(), this.players.b.dispose()])
     return this.snapshot()

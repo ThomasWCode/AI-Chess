@@ -324,6 +324,12 @@ export function LiveGame(props: {
     if (!outcome.ok) setProblem(outcome.error)
   }
 
+  // Leaving step mode and resuming are two things to the game, and one to the person.
+  const playOn = async (): Promise<void> => {
+    await act({ type: 'set-step-mode', on: false })
+    await act({ type: 'resume' })
+  }
+
   const latest = game.moves.length
   const ply = shown !== null && shown <= latest ? shown : latest
   const atLatest = ply === latest
@@ -422,19 +428,37 @@ export function LiveGame(props: {
         ) : (
           <div className="controls-row">
             {game.status === 'paused' ? (
-              <>
-                <button className="primary" onClick={() => act({ type: 'resume' })}>
-                  Resume
-                </button>
-                <button onClick={() => act({ type: 'step' })}>Play one move</button>
-              </>
+              game.stepMode ? (
+                <>
+                  <button className="primary" onClick={() => act({ type: 'step' })}>
+                    Play one move
+                  </button>
+                  <button onClick={playOn}>Play on without stopping</button>
+                </>
+              ) : (
+                <>
+                  <button className="primary" onClick={() => act({ type: 'resume' })}>
+                    Resume
+                  </button>
+                  <button onClick={() => act({ type: 'step' })}>Play one move</button>
+                </>
+              )
             ) : (
-              <button
-                onClick={() => act({ type: 'pause' })}
-                disabled={game.status === 'awaiting-illegal-decision'}
-              >
-                Pause
-              </button>
+              <>
+                <button
+                  onClick={() => act({ type: 'pause' })}
+                  disabled={game.status === 'awaiting-illegal-decision'}
+                >
+                  Pause
+                </button>
+                <button
+                  aria-pressed={game.stepMode}
+                  title="Wait for you before every move"
+                  onClick={() => act({ type: 'set-step-mode', on: !game.stepMode })}
+                >
+                  Step mode
+                </button>
+              </>
             )}
             {game.thinking && (
               <button

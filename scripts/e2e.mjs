@@ -171,6 +171,12 @@ try {
     }
   })
 
+  await check('leaving step mode lets the game play on by itself', async () => {
+    await page.getByRole('button', { name: 'Play on without stopping' }).click()
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length >= 5)
+    await page.getByRole('button', { name: 'Pause' }).waitFor()
+  })
+
   await check('the admin can end the game with a result', async () => {
     await page.getByRole('button', { name: 'End the game…' }).click()
     await page.getByRole('button', { name: 'White wins' }).click()

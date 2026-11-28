@@ -71,7 +71,10 @@ function SeatPicker(props: {
 
   const known = models.find((m) => m.id === seat.model)
   const efforts = known?.efforts ?? []
-  const custom = typing || (llm && !loading && Boolean(seat.model) && !known)
+  // Typed by hand when asked for, when the chosen model is not on the list, or when there is
+  // no list to choose from.
+  const custom =
+    typing || (llm && !loading && (models.length === 0 || (Boolean(seat.model) && !known)))
 
   // Once the list is in, settle on a model and an effort it actually takes.
   useEffect(() => {
@@ -264,7 +267,8 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
     window.api.getRouteStatus().then(setStatus)
   }, [])
 
-  const set = (patch: Partial<SetupChoices>): void => setChoices({ ...choices, ...patch })
+  const set = (patch: Partial<SetupChoices>): void =>
+    setChoices((previous) => ({ ...previous, ...patch }))
 
   const start = async (): Promise<void> => {
     setStarting(true)
@@ -305,7 +309,13 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
           type="button"
           className="setup-swap"
           title="Swap sides"
-          onClick={() => set({ white: choices.black, black: choices.white })}
+          onClick={() =>
+            setChoices((previous) => ({
+              ...previous,
+              white: previous.black,
+              black: previous.white
+            }))
+          }
         >
           Swap sides
         </button>

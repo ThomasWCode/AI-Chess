@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -134,5 +134,22 @@ describe('toView', () => {
     await finished
     // Nothing can be moved in a game that is over.
     expect(toView(games.view(started.value)!.game).destinations).toEqual({})
+  })
+})
+
+describe('deleting a game that is being played', () => {
+  it('stops it and leaves nothing behind, even after its last save would have run', async () => {
+    const { games, store, finished } = manager()
+    const started = games.start(config({ stepMode: true }))
+    if (!started.ok) throw new Error(started.error)
+    expect(store.listGames()).toHaveLength(1)
+
+    games.remove(started.value)
+    await finished
+    // The game's own ending tries to save it once more; it must stay gone.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(store.listGames()).toHaveLength(0)
+    expect(readdirSync(store.gamesDir)).toHaveLength(0)
+    expect(games.view(started.value)).toBeNull()
   })
 })

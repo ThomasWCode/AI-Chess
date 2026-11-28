@@ -67,6 +67,7 @@ export function checkConfig(config: GameConfig): void {
 export class GameManager {
   private readonly runners = new Map<string, GameRunner>()
   private readonly series = new Map<string, string>()
+  private readonly deleted = new Set<string>()
 
   constructor(private readonly deps: GameManagerDeps) {}
 
@@ -92,6 +93,7 @@ export class GameManager {
     this.runners.set(id, runner)
     if (seriesId) this.series.set(id, seriesId)
     const save = (game: GameSnapshot): void => {
+      if (this.deleted.has(id)) return
       try {
         this.deps.store.saveGame(game, runner.transcripts(), seriesId)
       } catch (error) {
@@ -118,7 +120,7 @@ export class GameManager {
   /** Saves a game again, after the engine has added to it. */
   resave(id: string): void {
     const runner = this.runners.get(id)
-    if (!runner) return
+    if (!runner || this.deleted.has(id)) return
     try {
       this.deps.store.saveGame(runner.snapshot(), runner.transcripts(), this.series.get(id))
     } catch (error) {
@@ -203,6 +205,18 @@ export class GameManager {
     } catch (error) {
       return fail(error)
     }
+  }
+
+  /**
+   * Deletes a game, stopping it first if it is being played. It is marked as deleted before
+   * it is stopped, so the save a game makes as it ends cannot bring it back.
+   */
+  remove(id: string): void {
+    this.deleted.add(id)
+    this.runners.get(id)?.abort()
+    this.runners.delete(id)
+    this.series.delete(id)
+    this.deps.store.deleteGame(id)
   }
 
   /** Stops every game, for when the app closes. */

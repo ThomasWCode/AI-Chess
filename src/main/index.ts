@@ -116,8 +116,7 @@ app.whenReady().then(() => {
     listGames: async () => store.listGames(),
     loadGame: async (id) => store.loadGame(id),
     deleteGame: async (id) => {
-      if (games.runner(id)) games.runner(id)!.abort()
-      store.deleteGame(id)
+      games.remove(id)
       return { ok: true }
     }
   })

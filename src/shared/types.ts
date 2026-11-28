@@ -311,6 +311,8 @@ export interface GameSnapshot {
   status: GameStatus
   /** A sentence for the admin about the current status, when there is something to say. */
   statusNote?: string
+  /** Whether the game is waiting for the admin before every move, as it stands now. */
+  stepMode: boolean
   fen: string
   startFen: string
   turn: Color

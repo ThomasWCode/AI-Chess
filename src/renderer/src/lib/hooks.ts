@@ -35,7 +35,10 @@ export function useNow(running: boolean): number {
 }
 
 /** A value kept in the browser's storage between runs of the app. */
-export function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
+export function useStored<T>(
+  key: string,
+  initial: T
+): [T, (next: T | ((previous: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key)
@@ -44,13 +47,18 @@ export function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
       return initial
     }
   })
-  const set = (next: T): void => {
-    setValue(next)
-    try {
-      localStorage.setItem(key, JSON.stringify(next))
-    } catch {
-      // Storage is full or switched off: the value still holds for this run.
-    }
+  // Two changes made in the same moment must each build on the other, so a change may be
+  // given as a function of the value as it then stands.
+  const set = (next: T | ((previous: T) => T)): void => {
+    setValue((previous) => {
+      const value = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next
+      try {
+        localStorage.setItem(key, JSON.stringify(value))
+      } catch {
+        // Storage is full or switched off: the value still holds for this run.
+      }
+      return value
+    })
   }
   return [value, set]
 }
