@@ -12,6 +12,12 @@ This repository is being built in stages. The plan is in [docs/PLAN.md](docs/PLA
   - Four levels of what a model is told each turn: blind (only the opponent's moves), the move list, the board, or the board with the legal moves.
   - Illegal moves: the game pauses for the admin to retry, let the move stand, or forfeit; unattended games can use an automatic rule instead.
   - Every game is saved as a JSON file and a PGN file in `data/games/`.
+- **0.3.0:** the live game in the app.
+  - **Play** seats two players (a model on any of the four routes, the random mover, or you) and starts a game.
+  - The board, each side's time, tokens, cost and illegal answers, and the moves as they are played. Click a move to see that position and what the model wrote.
+  - Admin controls: pause and resume, play one move at a time, stop waiting for a move, move a piece for either side (within the rules or against them), take a move back, and end the game with a result or none.
+  - An illegal move stops the game and shows the move, how the app reads it, and the model's reply. You choose: ask again, play it anyway, move it by hand, or forfeit.
+  - A game that was bent (an illegal move let stand, a move forced, a result decided by you) is marked as not counting for ratings.
 
 ## Running it from source
 
@@ -62,6 +68,8 @@ npm test
 - `npm test` runs every test once; `npm run test:watch` re-runs them as files change.
 - `npm run build` checks the types and builds the app's code into `out/`.
 
+`npm run e2e` builds the app and drives it end to end with its window hidden: it starts games with a scripted stand-in model, answers an illegal move each way, steps, forces a move, plays as a person and ends a game by hand. No real model is called and nothing is spent. Give it a folder to keep a screenshot of each step: `npm run e2e -- shots`.
+
 To see a section without opening the app on screen, build it and save a screenshot:
 
 ```
@@ -76,7 +84,8 @@ node scripts/shot.mjs shot.png Settings --dark
   - `players`: the four model routes, the random mover and the human seat.
   - `store`: the game files and the SQLite index beside them.
 - `src/preload`: the one door between the UI and the main process.
-- `src/renderer`: the UI (React).
+  - `games.ts`: the games being played now; `index.ts` connects it to the window.
+- `src/renderer`: the UI (React). The board is [chessground](https://github.com/lichess-org/chessground).
 - `src/shared`: types both sides use.
 
 ## Licence

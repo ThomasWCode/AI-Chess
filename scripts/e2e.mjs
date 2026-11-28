@@ -1,0 +1,215 @@
+// Drives the built app end to end with its window hidden, using a scripted stand-in model, and
+// checks what is on screen at each step. No real model is called and nothing is spent.
+// Build first: `npx electron-vite build`.
+//
+//   node scripts/e2e.mjs [folder for screenshots]
+import { _electron as electron } from 'playwright-core'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const shots = process.argv[2] ? resolve(process.argv[2]) : null
+if (shots) mkdirSync(shots, { recursive: true })
+
+const env = {
+  ...process.env,
+  AI_CHESS_HIDDEN: '1',
+  AI_CHESS_E2E: '1',
+  AI_CHESS_DATA_DIR: mkdtempSync(join(tmpdir(), 'aichess-e2e-'))
+}
+// A parent Electron (an editor, say) can leave this set, and it would make the app run as plain Node.
+delete env.ELECTRON_RUN_AS_NODE
+
+const app = await electron.launch({ args: ['.'], env })
+const page = await app.firstWindow()
+await page.waitForSelector('.shell')
+await page.setViewportSize({ width: 1280, height: 860 })
+
+let step = 0
+const failures = []
+async function check(name, test) {
+  step++
+  try {
+    await test()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}\n     ${String(error.message ?? error).split('\n')[0]}`)
+  }
+  if (shots) {
+    const file = `${String(step).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`
+    await page.screenshot({ path: join(shots, file) })
+  }
+}
+
+const scripted = (script) => ({
+  route: 'anthropic-api',
+  model: `script:${script}`,
+  effort: 'low',
+  infoLevel: 'board+legal'
+})
+const start = (config) =>
+  page.evaluate(
+    (c) =>
+      window.api.startGame({
+        illegalPolicy: { mode: 'ask' },
+        commentary: false,
+        stepMode: false,
+        maxPlies: 400,
+        ...c
+      }),
+    config
+  )
+const text = (selector) => page.locator(selector).first().innerText()
+
+/** Clicks a square of the board, with White at the bottom. */
+async function clickSquare(square) {
+  const box = await page.locator('.board-host').boundingBox()
+  const size = box.width / 8
+  const file = 'abcdefgh'.indexOf(square[0])
+  const rank = Number(square[1])
+  await page.mouse.click(box.x + (file + 0.5) * size, box.y + (8 - rank + 0.5) * size)
+}
+
+try {
+  await check('the setup screen offers both seats', async () => {
+    await page.waitForSelector('.setup')
+    if ((await page.locator('.seat-picker').count()) !== 2)
+      throw new Error('expected two seat pickers')
+    await page.getByRole('button', { name: 'Start game' }).waitFor()
+  })
+
+  // White's first answer is illegal (the queen is blocked), so the game pauses for a decision.
+  const started = await start({
+    white: scripted('Qh5'),
+    black: scripted(''),
+    stepMode: false,
+    maxPlies: 6
+  })
+  if (!started.ok) throw new Error(`the game did not start: ${started.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('an illegal move pauses the game and is shown', async () => {
+    await page.waitForSelector('.illegal')
+    if ((await text('.illegal-move')) !== 'Qh5') throw new Error('the illegal move is not shown')
+    if (!(await text('.illegal-reading')).includes('d1 to h5'))
+      throw new Error('the reading is not shown')
+    if (!(await text('.game-status-line')).includes('illegal move'))
+      throw new Error('the status does not say so')
+  })
+
+  await check('ask again gets a legal move and the game goes on', async () => {
+    await page.getByRole('button', { name: 'Ask again' }).click()
+    await page.waitForSelector('.sheet-move')
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length >= 2)
+    if ((await page.locator('.illegal').count()) !== 0)
+      throw new Error('the illegal panel is still showing')
+  })
+
+  await check('the game ends at the move cap and offers a new game', async () => {
+    await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+    if (!(await text('.game-status-line')).includes('Draw')) throw new Error('no result is shown')
+    if ((await page.locator('.sheet-move').count()) !== 6)
+      throw new Error('expected six moves on the sheet')
+  })
+
+  await check('clicking a move shows that position and what the model wrote', async () => {
+    await page.locator('.sheet-move').first().click()
+    await page.waitForSelector('.game-back-live')
+    // The board slides its pieces to the earlier position; a piece on a3 means it has got there.
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('.board piece')].some((piece) => piece.cgKey === 'a3')
+    )
+    if (!(await text('.detail')).includes('Illegal answers before it')) {
+      throw new Error('the move detail does not list the illegal answer')
+    }
+  })
+
+  // A second game: let the illegal move stand.
+  await page.getByRole('button', { name: /Back to the latest/ }).click()
+  await page.getByRole('button', { name: 'New game' }).click()
+  const second = await start({ white: scripted('Qh5'), black: scripted(''), maxPlies: 2 })
+  if (!second.ok) throw new Error(`the second game did not start: ${second.error}`)
+  await page.reload()
+  await page.waitForSelector('.illegal')
+
+  await check(
+    'play it anyway lets the illegal move stand and the game no longer counts',
+    async () => {
+      await page.getByRole('button', { name: 'Play it anyway' }).click()
+      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+      if ((await page.locator('.sheet-move[data-illegal]').count()) !== 1) {
+        throw new Error('the illegal move is not marked on the sheet')
+      }
+      if (!(await text('.game-status')).includes('An illegal move was let stand')) {
+        throw new Error('the game is not marked as not counting')
+      }
+    }
+  )
+
+  // A third game: pause, step, force a move, end it by hand.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const third = await start({ white: scripted(''), black: scripted(''), stepMode: true })
+  if (!third.ok) throw new Error(`the third game did not start: ${third.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('step mode waits, and one step plays one move', async () => {
+    await page.getByRole('button', { name: 'Play one move' }).click()
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 1)
+    await page.getByRole('button', { name: 'Play one move' }).waitFor()
+  })
+
+  await check('the admin can move a piece against the rules', async () => {
+    await page.getByRole('button', { name: 'Move for Black' }).click()
+    await clickSquare('b8')
+    await clickSquare('b4')
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 2)
+    if ((await text('.sheet-move[data-illegal]')) !== 'Nb8-b4') {
+      throw new Error('the forced illegal move is not on the sheet')
+    }
+  })
+
+  await check('the admin can end the game with a result', async () => {
+    await page.getByRole('button', { name: 'End the game…' }).click()
+    await page.getByRole('button', { name: 'White wins' }).click()
+    await page.getByRole('button', { name: 'New game' }).waitFor()
+    if (!(await text('.game-status')).includes('Does not count for ratings')) {
+      throw new Error('the game is not marked as not counting')
+    }
+  })
+
+  // A fourth game: a person plays White against the random mover.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const fourth = await start({
+    white: { route: 'human', name: 'Tester' },
+    black: { route: 'random' },
+    maxPlies: 2
+  })
+  if (!fourth.ok) throw new Error(`the fourth game did not start: ${fourth.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('a person can move on the board, and only within the rules', async () => {
+    // A knight cannot reach e5 from g1: the board refuses and nothing is played.
+    await clickSquare('g1')
+    await clickSquare('e5')
+    await page.waitForTimeout(300)
+    if ((await page.locator('.sheet-move').count()) !== 0)
+      throw new Error('an illegal move was accepted')
+    await clickSquare('e2')
+    await clickSquare('e4')
+    await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+    if ((await text('.sheet-move')) !== 'e4') throw new Error('the move is not on the sheet')
+    if ((await page.locator('.sheet-move').count()) !== 2) throw new Error('the reply is missing')
+  })
+} finally {
+  await app.close()
+}
+
+if (failures.length) {
+  console.log(`\n${failures.length} check(s) failed`)
+  process.exit(1)
+}
+console.log('\nAll checks passed')
