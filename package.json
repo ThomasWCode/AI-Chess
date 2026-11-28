@@ -1,6 +1,6 @@
 {
   "name": "ai-chess",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop app that makes AI models play chess against each other",
   "main": "./out/main/index.js",
   "author": "ThomasWCode",
@@ -16,6 +16,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
     "test:watch": "vitest",
+    "play": "tsx --tsconfig tsconfig.node.json scripts/play.ts",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
@@ -24,8 +25,11 @@
     "build:win": "npm run build && electron-builder --win"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@electron-toolkit/preload": "^3.0.2",
-    "@electron-toolkit/utils": "^4.0.0"
+    "@electron-toolkit/utils": "^4.0.0",
+    "chess.js": "^1.4.0",
+    "openai": "^7.65.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.1",
@@ -47,6 +51,7 @@
     "prettier": "^3.9.10",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.3.4",
     "vitest": "^5.1.2"

@@ -16,3 +16,6 @@ engines/
 data/*.db
 data/*.db-*
 data/sessions/
+
+# A local design tool keeps its cache here
+.impeccable/
