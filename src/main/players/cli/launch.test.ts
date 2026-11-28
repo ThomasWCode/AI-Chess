@@ -33,10 +33,10 @@ const NPM_SHIM = [
   'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*'
 ].join('\r\n')
 
-// These tests describe Windows paths, so they only mean something there.
+// Running a real .cmd file needs Windows; everything else is worked out from a made-up machine.
 const onWindows = process.platform === 'win32' ? describe : describe.skip
 
-onWindows('resolveLaunch on Windows', () => {
+describe('resolveLaunch on Windows', () => {
   it('starts a real program directly', () => {
     const deps = machine({ 'C:\\tools\\codex.exe': '' })
     expect(resolveLaunch('codex', ['exec', ''], deps)).toEqual({
@@ -105,8 +105,8 @@ describe('resolveLaunch elsewhere', () => {
 
 describe('shimTarget', () => {
   it('finds the program an npm script starts', () => {
-    expect(shimTarget(join('npm', 'codex.cmd'), NPM_SHIM)).toBe(
-      join('npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    expect(shimTarget('C:\\npm\\codex.cmd', NPM_SHIM)).toBe(
+      'C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js'
     )
   })
 

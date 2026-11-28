@@ -7,7 +7,10 @@
 // names is started instead. Only a `.cmd` in some other shape goes through the interpreter.
 
 import { existsSync, readFileSync } from 'node:fs'
-import { delimiter, dirname, extname, isAbsolute, join, sep } from 'node:path'
+import { win32 } from 'node:path'
+
+// Everything here is about Windows paths, whatever computer the code happens to run on.
+const { delimiter, dirname, extname, isAbsolute, join, sep } = win32
 
 export interface Launch {
   file: string
