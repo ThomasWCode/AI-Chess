@@ -14,6 +14,7 @@ import type {
   RouteStatus,
   StoredGame
 } from './types'
+import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
 
 export interface AppInfo {
   version: string
@@ -53,9 +54,25 @@ export interface Api {
   /** Has the engine look again, for longer, at every move of a finished game. */
   analyseGame(id: string): Promise<Outcome>
 
+  listSeries(): Promise<SeriesState[]>
+  /** How many games a series would be, and what it is likely to cost. */
+  estimateSeries(config: SeriesConfig): Promise<Outcome<SeriesEstimate>>
+  startSeries(config: SeriesConfig): Promise<Outcome<string>>
+  /** `budgetUsd` gives a paused series a new spending cap as it resumes. */
+  seriesAction(
+    id: string,
+    action: 'pause' | 'resume' | 'stop' | 'delete',
+    budgetUsd?: number
+  ): Promise<Outcome>
+
   /** Calls back whenever a game being played changes. Returns a function that stops it. */
   onGameUpdate(listener: (view: GameView) => void): () => void
+  /** Calls back whenever a series changes. Returns a function that stops it. */
+  onSeriesUpdate(listener: (state: SeriesState) => void): () => void
 }
+
+/** The methods that are events from the main process, not calls to it. */
+export type ApiEvent = 'onGameUpdate' | 'onSeriesUpdate'
 
 /** One channel name per Api method. */
 export const channels = {
@@ -73,5 +90,10 @@ export const channels = {
   savePgn: 'library:save-pgn',
   importPgn: 'library:import-pgn',
   analyseGame: 'library:analyse',
-  onGameUpdate: 'game:update'
+  listSeries: 'series:list',
+  estimateSeries: 'series:estimate',
+  startSeries: 'series:start',
+  seriesAction: 'series:action',
+  onGameUpdate: 'game:update',
+  onSeriesUpdate: 'series:update'
 } as const satisfies Record<keyof Api, string>

@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { channels, type Api, type AppInfo } from '@shared/ipc'
+import { channels, type Api, type ApiEvent, type AppInfo } from '@shared/ipc'
+import type { SeriesState } from '@shared/series'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
@@ -13,6 +14,7 @@ import { hasKey } from './players/api/keys'
 import { Catalog } from './players/catalog'
 import { ProviderError } from './players/types'
 import { EngineService, locateEngine } from './engine/service'
+import { SeriesManager } from './series/manager'
 import { Store } from './store/store'
 
 function createWindow(): BrowserWindow {
@@ -54,7 +56,7 @@ function createWindow(): BrowserWindow {
 }
 
 /** The main process's half of every Api method except the event. */
-type Handlers = { [K in Exclude<keyof Api, 'onGameUpdate'>]: Api[K] }
+type Handlers = { [K in Exclude<keyof Api, ApiEvent>]: Api[K] }
 
 function registerIpc(handlers: Handlers): void {
   for (const name of Object.keys(handlers) as (keyof Handlers)[]) {
@@ -89,11 +91,12 @@ app.whenReady().then(() => {
 
   const sessionsDir = join(dataDir, 'sessions')
   const catalog = new Catalog({ cwd: dataDir })
-  const send = (view: GameView): void => {
+  const toWindows = (channel: string, payload: unknown): void => {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(channels.onGameUpdate, view)
+      if (!window.isDestroyed()) window.webContents.send(channel, payload)
     }
   }
+  const send = (view: GameView): void => toWindows(channels.onGameUpdate, view)
   const engines = new EngineService(
     locateEngine(
       [join(app.getAppPath(), 'engines'), join(process.resourcesPath, 'engines')],
@@ -112,6 +115,7 @@ app.whenReady().then(() => {
       }
     }),
     onUpdate: send,
+    onFinished: (game, seriesId) => series.gameFinished(game, seriesId),
     onMove: (runner, ply) => {
       const move = runner.snapshot().moves[ply - 1]
       if (!move || !engines.analyst) return
@@ -123,6 +127,16 @@ app.whenReady().then(() => {
         games.resave(runner.id)
       })
     }
+  })
+
+  const series: SeriesManager = new SeriesManager({
+    load: () => store.listSeries(),
+    save: (state) => store.saveSeries(state),
+    remove: (id) => store.deleteSeries(id),
+    costHistory: () => store.costHistory(),
+    startGame: (config, seriesId) => games.start(config, seriesId),
+    abortGame: (id) => games.runner(id)?.abort(),
+    onUpdate: (state: SeriesState) => toWindows(channels.onSeriesUpdate, state)
   })
 
   registerIpc({
@@ -148,6 +162,21 @@ app.whenReady().then(() => {
     deleteGame: async (id) => {
       games.remove(id)
       return { ok: true }
+    },
+    listSeries: async () => series.list(),
+    estimateSeries: async (config) => series.estimate(config),
+    startSeries: async (config) => series.start(config),
+    seriesAction: async (id, action, budgetUsd) => {
+      switch (action) {
+        case 'pause':
+          return series.pause(id)
+        case 'resume':
+          return series.resume(id, budgetUsd)
+        case 'stop':
+          return series.stop(id)
+        case 'delete':
+          return series.remove(id)
+      }
     },
     savePgn: async (id) => {
       const view = games.view(id)

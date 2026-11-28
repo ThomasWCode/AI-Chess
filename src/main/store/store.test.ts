@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { SeriesState } from '@shared/series'
 import { DEFAULT_MAX_PLIES, type GameSnapshot } from '@shared/types'
 import { GameRunner } from '../core/gameRunner'
 import { toPgn } from '../core/pgn'
@@ -241,5 +243,70 @@ describe('a crash between writing a game file and updating the index', () => {
     expect(s.closeAbandoned()).toBe(0)
     expect(s.loadGame(runner.id)?.game).toMatchObject({ status: 'finished', result: '0-1' })
     expect(s.listGames()[0]).toMatchObject({ status: 'finished', result: '0-1', rated: true })
+  })
+})
+
+describe('series, and what games have cost', () => {
+  const state = (id: string, createdAt: number): SeriesState => ({
+    id,
+    createdAt,
+    status: 'running',
+    spentUsd: 0,
+    games: [],
+    config: {
+      name: `Series ${id}`,
+      competitors: [modelSeat({ model: 'a' }), modelSeat({ model: 'b' })],
+      gamesPerPairing: 2,
+      illegalRetries: 3,
+      commentary: false,
+      maxPlies: 200
+    }
+  })
+
+  it('keeps series, newest first, and replaces one saved again', () => {
+    const s = store()
+    s.saveSeries(state('one', 1000))
+    s.saveSeries(state('two', 2000))
+    s.saveSeries({ ...state('one', 1000), status: 'finished' })
+    expect(s.listSeries().map((x) => `${x.id}:${x.status}`)).toEqual([
+      'two:running',
+      'one:finished'
+    ])
+    s.deleteSeries('two')
+    expect(s.listSeries()).toHaveLength(1)
+  })
+
+  it('works out what each competitor’s finished games have cost on average', async () => {
+    const s = store()
+    const first = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    const second = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    s.saveGame(first.snapshot(), first.transcripts())
+    s.saveGame(second.snapshot(), second.transcripts())
+    const history = s.costHistory()
+    // Each side made two moves at $0.002 in each of the two games.
+    expect(history.get(first.snapshot().white.key)).toEqual({ games: 2, averageUsd: 0.004 })
+    expect(history.get(first.snapshot().black.key)?.games).toBe(2)
+  })
+
+  it('rebuilds the index of games when it was made by an older version, keeping series and settings', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aichess-store-'))
+    const first = store(dir)
+    const runner = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    first.saveGame(runner.snapshot(), runner.transcripts())
+    first.saveSeries(state('kept', 1000))
+    first.setSetting('kept', true)
+    first.close()
+    open.length = 0
+
+    // Make the database look as an older version left it.
+    const old = new DatabaseSync(join(dir, 'aichess.db'))
+    old.exec("UPDATE meta SET value = '1' WHERE key = 'schema'; DELETE FROM games;")
+    old.close()
+
+    const second = store(dir)
+    expect(second.listGames()).toHaveLength(1)
+    expect(second.listGames()[0]).toMatchObject({ id: runner.id, result: '0-1' })
+    expect(second.listSeries()).toHaveLength(1)
+    expect(second.getSetting('kept', false)).toBe(true)
   })
 })

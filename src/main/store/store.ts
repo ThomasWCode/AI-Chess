@@ -22,13 +22,17 @@ import {
   type StoredGame,
   type TranscriptEntry
 } from '@shared/types'
+import type { SeriesState } from '@shared/series'
 import { toPgn } from '../core/pgn'
 
-const SCHEMA_VERSION = 1
+// Raise this when the games or moves tables change shape. They are an index of the game files,
+// so they are simply dropped and filled again; settings and series are kept.
+const SCHEMA_VERSION = 2
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games (
   id TEXT PRIMARY KEY,
   file TEXT NOT NULL,
@@ -45,6 +49,8 @@ CREATE TABLE IF NOT EXISTS games (
   plies INTEGER NOT NULL,
   opening TEXT,
   cost REAL NOT NULL,
+  white_cost REAL NOT NULL,
+  black_cost REAL NOT NULL,
   flags TEXT NOT NULL,
   series_id TEXT
 );
@@ -143,10 +149,19 @@ export class Store {
     mkdirSync(this.gamesDir, { recursive: true })
     this.db = new DatabaseSync(join(dataDir, 'aichess.db'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+    this.db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    const found = this.db.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as
+      { value: string } | undefined
+    const outdated = found !== undefined && found.value !== String(SCHEMA_VERSION)
+    if (outdated) this.db.exec('DROP TABLE IF EXISTS moves; DROP TABLE IF EXISTS games;')
     this.db.exec(SCHEMA)
     this.db
-      .prepare('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)')
+      .prepare(
+        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value'
+      )
       .run('schema', String(SCHEMA_VERSION))
+    // An index made by an older version was just emptied: fill it again from the game files.
+    if (outdated) this.syncWithFiles()
   }
 
   close(): void {
@@ -186,12 +201,14 @@ export class Store {
       this.db
         .prepare(
           `INSERT INTO games (id, file, created_at, finished_at, status, result, termination, rated,
-             white_key, white_label, black_key, black_label, plies, opening, cost, flags, series_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             white_key, white_label, black_key, black_label, plies, opening, cost, white_cost,
+             black_cost, flags, series_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (id) DO UPDATE SET
              finished_at = excluded.finished_at, status = excluded.status, result = excluded.result,
              termination = excluded.termination, rated = excluded.rated, plies = excluded.plies,
-             cost = excluded.cost, flags = excluded.flags,
+             cost = excluded.cost, white_cost = excluded.white_cost,
+             black_cost = excluded.black_cost, flags = excluded.flags,
              series_id = COALESCE(excluded.series_id, games.series_id)`
         )
         .run(
@@ -210,6 +227,8 @@ export class Store {
           game.moves.length,
           game.config.openingName ?? null,
           game.white.costUsd + game.black.costUsd,
+          game.white.costUsd,
+          game.black.costUsd,
           JSON.stringify(game.flags),
           seriesId ?? null
         )
@@ -332,6 +351,49 @@ export class Store {
       this.saveGame(stored.game, stored.transcripts, stored.seriesId)
     }
     return closed
+  }
+
+  // ---- series ---------------------------------------------------------------------------
+
+  saveSeries(state: SeriesState): void {
+    this.db
+      .prepare(
+        'INSERT INTO series (id, created_at, state) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state'
+      )
+      .run(state.id, state.createdAt, JSON.stringify(state))
+  }
+
+  listSeries(): SeriesState[] {
+    const rows = this.db.prepare('SELECT state FROM series ORDER BY created_at DESC').all() as {
+      state: string
+    }[]
+    const all: SeriesState[] = []
+    for (const row of rows) {
+      try {
+        all.push(JSON.parse(row.state) as SeriesState)
+      } catch {
+        // A damaged row is left out, not allowed to stop the rest loading.
+      }
+    }
+    return all
+  }
+
+  deleteSeries(id: string): void {
+    this.db.prepare('DELETE FROM series WHERE id = ?').run(id)
+  }
+
+  /** What each competitor's finished games have cost on average, for estimating a series. */
+  costHistory(): Map<string, { games: number; averageUsd: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT key, COUNT(*) AS games, AVG(cost) AS average FROM (
+           SELECT white_key AS key, white_cost AS cost FROM games WHERE status = 'finished'
+           UNION ALL
+           SELECT black_key AS key, black_cost AS cost FROM games WHERE status = 'finished'
+         ) GROUP BY key`
+      )
+      .all() as { key: string; games: number; average: number }[]
+    return new Map(rows.map((row) => [row.key, { games: row.games, averageUsd: row.average }]))
   }
 
   // ---- settings -------------------------------------------------------------------------
