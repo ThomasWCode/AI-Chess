@@ -20,6 +20,9 @@ const api: Api = {
   listGames: call('listGames'),
   loadGame: call('loadGame'),
   deleteGame: call('deleteGame'),
+  savePgn: call('savePgn'),
+  importPgn: call('importPgn'),
+  analyseGame: call('analyseGame'),
   onGameUpdate: (listener) => {
     const handler = (_event: IpcRendererEvent, view: GameView): void => listener(view)
     ipcRenderer.on(channels.onGameUpdate, handler)

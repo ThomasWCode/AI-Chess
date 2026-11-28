@@ -13,7 +13,8 @@ const TERMINATION_WORDS: Record<string, string> = {
   'king-captured': 'king captured after an illegal move',
   'admin-decision': 'decided by the organiser',
   aborted: 'aborted',
-  error: 'stopped by an error'
+  error: 'stopped by an error',
+  unknown: 'not recorded'
 }
 
 function header(name: string, value: string): string {

@@ -1,13 +1,18 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, dialog, shell, BrowserWindow, ipcMain } from 'electron'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { channels, type Api, type AppInfo } from '@shared/ipc'
 import type { GameView } from '@shared/types'
-import { GameManager } from './games'
+import { GameManager, toView } from './games'
+import { toPgn } from './core/pgn'
+import { gameFromPgn, splitPgn } from './core/pgnImport'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
 import { Catalog } from './players/catalog'
+import { ProviderError } from './players/types'
+import { EngineService, locateEngine } from './engine/service'
 import { Store } from './store/store'
 
 function createWindow(): BrowserWindow {
@@ -89,10 +94,35 @@ app.whenReady().then(() => {
       if (!window.isDestroyed()) window.webContents.send(channels.onGameUpdate, view)
     }
   }
-  const games = new GameManager({
+  const engines = new EngineService(
+    locateEngine(
+      [join(app.getAppPath(), 'engines'), join(process.resourcesPath, 'engines')],
+      process.env['AI_CHESS_ENGINE']
+    )
+  )
+  const games: GameManager = new GameManager({
     store,
-    playerDeps: (config) => ({ sessionsDir, commentary: config.commentary }),
-    onUpdate: send
+    playerDeps: (config) => ({
+      sessionsDir,
+      commentary: config.commentary,
+      engine: (seat) => {
+        const player = engines.player(seat)
+        if (!player) throw new ProviderError('No chess engine is installed.')
+        return player
+      }
+    }),
+    onUpdate: send,
+    onMove: (runner, ply) => {
+      const move = runner.snapshot().moves[ply - 1]
+      if (!move || !engines.analyst) return
+      void engines.analyst.judge(move).then((verdict) => {
+        // The move may have been taken back while the engine was looking at it.
+        const now = runner.snapshot().moves[ply - 1]
+        if (!verdict || !now || now.fenAfter !== move.fenAfter) return
+        runner.setEval(ply, verdict)
+        games.resave(runner.id)
+      })
+    }
   })
 
   registerIpc({
@@ -105,7 +135,7 @@ app.whenReady().then(() => {
     getRouteStatus: async () => ({
       anthropicKey: hasKey('anthropic'),
       openaiKey: hasKey('openai'),
-      engine: false
+      engine: await engines.status()
     }),
     listModels: (route, refresh) => catalog.models(route, refresh),
     startGame: async (config) => games.start(config),
@@ -117,6 +147,66 @@ app.whenReady().then(() => {
     loadGame: async (id) => store.loadGame(id),
     deleteGame: async (id) => {
       games.remove(id)
+      return { ok: true }
+    },
+    savePgn: async (id) => {
+      const view = games.view(id)
+      if (!view) return { ok: false, error: 'That game is not in the library.' }
+      const name = `${view.game.white.label} vs ${view.game.black.label}`.replace(
+        /[^A-Za-z0-9_ .()-]+/g,
+        '-'
+      )
+      const chosen = await dialog.showSaveDialog({
+        title: 'Save the game as PGN',
+        defaultPath: `${name}.pgn`,
+        filters: [{ name: 'PGN', extensions: ['pgn'] }]
+      })
+      if (chosen.canceled || !chosen.filePath) return { ok: true, value: false }
+      try {
+        writeFileSync(chosen.filePath, toPgn(view.game), 'utf8')
+        return { ok: true, value: true }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+    importPgn: async () => {
+      const chosen = await dialog.showOpenDialog({
+        title: 'Bring in games from a PGN file',
+        properties: ['openFile'],
+        filters: [{ name: 'PGN', extensions: ['pgn'] }]
+      })
+      if (chosen.canceled || !chosen.filePaths.length) return { ok: true, value: 0 }
+      try {
+        const texts = splitPgn(readFileSync(chosen.filePaths[0], 'utf8'))
+        if (!texts.length) return { ok: false, error: 'That file holds no games.' }
+        let added = 0
+        for (const text of texts) {
+          store.saveGame(gameFromPgn(text), { w: [], b: [] })
+          added++
+        }
+        return { ok: true, value: added }
+      } catch (error) {
+        return {
+          ok: false,
+          error: `The file could not be read as PGN: ${error instanceof Error ? error.message : error}`
+        }
+      }
+    },
+    analyseGame: async (id) => {
+      const analyst = engines.analyst
+      if (!analyst) return { ok: false, error: 'No chess engine is installed.' }
+      if (games.active().some((view) => view.game.id === id)) {
+        return { ok: false, error: 'This game is still being played.' }
+      }
+      const stored = store.loadGame(id)
+      if (!stored) return { ok: false, error: 'That game is not in the library.' }
+      for (const move of stored.game.moves) {
+        // Longer than the look each move gets while a game is being played.
+        const verdict = await analyst.judge(move, { movetimeMs: 1200 })
+        if (verdict) move.eval = verdict
+        send(toView(stored.game))
+      }
+      store.saveGame(stored.game, stored.transcripts, stored.seriesId)
       return { ok: true }
     }
   })
@@ -131,6 +221,7 @@ app.whenReady().then(() => {
 
   app.on('before-quit', () => {
     games.abortAll()
+    engines.quit()
   })
 })
 

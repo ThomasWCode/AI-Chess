@@ -192,12 +192,16 @@ export type MoveClass = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
 /** The engine's view of a move. Scores are from White's side. */
 export interface MoveEval {
+  /** White's chance of winning after the move, 0 to 100. This is what the eval bar shows. */
+  win: number
   /** Centipawns after the move, when no mate is in sight. */
   cp?: number
-  /** Moves to mate after the move: positive when White mates. */
+  /** Moves to mate after the move: positive when White mates, 0 when the move was mate. */
   mate?: number
   /** The engine's choice in the position before the move, in UCI. */
   bestMove?: string
+  /** The same move in standard notation. */
+  bestSan?: string
   /** How many points of winning chance the mover gave up, 0 to 100. */
   winLoss?: number
   accuracy?: number
@@ -245,6 +249,8 @@ export type Termination =
   | 'admin-decision'
   | 'aborted'
   | 'error'
+  /** A game brought in from a PGN file, which does not say how it ended. */
+  | 'unknown'
 
 export type GameStatus =
   | 'ready'
@@ -280,6 +286,8 @@ export interface GameFlags {
   adminAltered?: boolean
   /** A model used a tool during the game. */
   toolUse?: boolean
+  /** The game was not played here: it came from a PGN file. */
+  imported?: boolean
 }
 
 export interface SeatState {
@@ -343,7 +351,8 @@ export function isRated(game: Pick<GameSnapshot, 'status' | 'result' | 'flags'>)
     !game.flags.illegalPlayed &&
     !game.flags.interfered &&
     !game.flags.adminAltered &&
-    !game.flags.toolUse
+    !game.flags.toolUse &&
+    !game.flags.imported
   )
 }
 
@@ -406,12 +415,23 @@ export interface ModelChoice {
   defaultEffort?: string
 }
 
+/** The chess engine found on this computer. */
+export interface EngineStatus {
+  found: boolean
+  /** Its own name, such as `Stockfish 19`. */
+  name?: string
+  /** The strengths it can be limited to. */
+  eloMin?: number
+  eloMax?: number
+  /** Why it cannot be used, when it was looked for and not found or would not start. */
+  note?: string
+}
+
 /** What is set up on this computer, so the setup screen can say what is missing. */
 export interface RouteStatus {
   anthropicKey: boolean
   openaiKey: boolean
-  /** Whether a chess engine was found. */
-  engine: boolean
+  engine: EngineStatus
 }
 
 /** A game with what the board needs to let someone move on it. */
@@ -446,3 +466,16 @@ export type GameAction =
 
 export type Outcome<T = undefined> =
   ({ ok: true } & (T extends undefined ? unknown : { value: T })) | { ok: false; error: string }
+
+/** The average accuracy of each side's own moves in a game, or undefined for a side with none judged. */
+export function gameAccuracy(
+  moves: Pick<MoveRecord, 'color' | 'eval' | 'source'>[]
+): Record<Color, number | undefined> {
+  const of = (color: Color): number | undefined => {
+    const scores = moves
+      .filter((m) => m.color === color && m.source !== 'opening' && m.eval?.accuracy !== undefined)
+      .map((m) => m.eval!.accuracy!)
+    return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : undefined
+  }
+  return { w: of('w'), b: of('b') }
+}
