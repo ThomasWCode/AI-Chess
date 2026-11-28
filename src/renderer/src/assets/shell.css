@@ -50,6 +50,13 @@
   box-shadow: inset 3px 0 0 var(--boxwood);
 }
 
+.rail-live {
+  float: right;
+  color: var(--sound);
+  font-size: var(--step--1);
+  font-weight: 620;
+}
+
 .rail-foot {
   margin-top: auto;
   padding: 0 var(--gap-3);

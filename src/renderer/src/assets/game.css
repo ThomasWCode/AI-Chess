@@ -1,0 +1,472 @@
+/* The live game: the board on the left, the two players and the moves on the right. */
+
+.page.page-game {
+  padding: var(--gap-4) var(--gap-5);
+  overflow: hidden;
+}
+
+.game {
+  /* The board is as big as the window allows, leaving room for the status line above and the
+     controls below, and for the side column beside it. */
+  --board: max(
+    280px,
+    min(calc(100vh - 190px), calc(100vw - 208px - 2 * var(--gap-5) - 360px - var(--gap-4)))
+  );
+  display: grid;
+  grid-template-columns: var(--board) minmax(320px, 1fr);
+  grid-template-rows: auto var(--board) minmax(0, 1fr);
+  grid-template-areas:
+    'status status'
+    'board side'
+    'controls detail';
+  gap: var(--gap-3) var(--gap-4);
+  height: 100%;
+}
+
+/* ---- status ---- */
+
+.game-status {
+  grid-area: status;
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-4);
+  min-height: 34px;
+}
+
+.game-status-line {
+  font-size: var(--step-1);
+  font-weight: 620;
+  font-stretch: 108%;
+}
+
+.game-status-line strong {
+  margin-right: var(--gap-3);
+  font-stretch: 122%;
+  font-weight: 750;
+  color: var(--boxwood);
+}
+
+.game-status[data-status='awaiting-illegal-decision'] .game-status-line,
+.game-status[data-status='interrupted'] .game-status-line {
+  color: var(--flag);
+}
+
+.game-status[data-status='paused'] .game-status-line,
+.game-status[data-status='waiting-for-limit'] .game-status-line {
+  color: var(--hold);
+}
+
+.game-status-note {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* ---- board ---- */
+
+.game-board {
+  grid-area: board;
+  position: relative;
+}
+
+.board {
+  position: relative;
+  width: var(--board);
+  height: var(--board);
+  border-radius: var(--corner-board);
+  overflow: hidden;
+}
+
+.board-host {
+  width: 100%;
+  height: 100%;
+}
+
+.board cg-board {
+  /* A two-by-two tile repeated four times each way: a8 light, a1 dark. */
+  background: repeating-conic-gradient(var(--square-dark) 0% 25%, var(--square-light) 0% 50%) 0 0 /
+    25% 25%;
+}
+
+.board cg-board square.last-move {
+  background-color: rgb(224 184 99 / 45%);
+}
+
+.board cg-board square.selected {
+  background-color: rgb(20 35 43 / 30%);
+}
+
+.board cg-board square.check {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(236 106 82 / 95%) 0%,
+    rgb(236 106 82 / 55%) 45%,
+    transparent 75%
+  );
+}
+
+.board .cg-wrap coords {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: lowercase;
+}
+
+.board .cg-wrap coords coord {
+  color: rgb(20 35 43 / 70%);
+}
+
+.board-promote {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-2);
+  background: rgb(16 24 28 / 72%);
+  color: #fff;
+  z-index: 10;
+}
+
+.board-promote p {
+  font-size: var(--step-1);
+  font-weight: 620;
+}
+
+.board-promote button {
+  width: 160px;
+}
+
+.game-back-live {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--gap-2);
+  border-color: var(--boxwood);
+  white-space: normal;
+}
+
+.game-forcing {
+  margin-bottom: var(--gap-2);
+  padding: var(--gap-2) var(--gap-3);
+  border-radius: var(--corner);
+  background: var(--hold);
+  color: #1a1405;
+  font-weight: 620;
+  text-align: center;
+}
+
+/* ---- the side column ---- */
+
+.game-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  min-height: 0;
+}
+
+.plate {
+  padding: var(--gap-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+}
+
+.plate[data-to-move] {
+  border-color: var(--boxwood);
+  box-shadow: inset 4px 0 0 var(--boxwood);
+}
+
+.plate-main {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+}
+
+.plate-side {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ink-soft);
+}
+
+.plate-w .plate-side {
+  background: #f4f1e4;
+}
+
+.plate-b .plate-side {
+  background: #1b2a31;
+}
+
+.plate-who {
+  flex: 1;
+  min-width: 0;
+}
+
+.plate-who h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--step-0);
+}
+
+.plate-who p {
+  font-size: var(--step--1);
+}
+
+.plate-who .plate-setup {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+.plate-clock {
+  font-size: var(--step-2);
+  font-weight: 560;
+  font-stretch: 88%;
+}
+
+.plate-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-1) var(--gap-4);
+  margin: var(--gap-2) 0 0;
+  font-size: var(--step--1);
+}
+
+.plate-facts div {
+  display: flex;
+  gap: var(--gap-2);
+}
+
+.plate-facts dt {
+  color: var(--ink-soft);
+}
+
+.plate-facts dd {
+  margin: 0;
+}
+
+.plate-facts dd[data-bad] {
+  color: var(--flag);
+  font-weight: 650;
+}
+
+/* ---- the moves ---- */
+
+.sheet {
+  flex: 1;
+  min-height: 72px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+}
+
+.sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sheet tr:nth-child(even) {
+  background: color-mix(in srgb, var(--felt) 55%, transparent);
+}
+
+.sheet th {
+  width: 3.2em;
+  padding: 2px var(--gap-2);
+  color: var(--ink-soft);
+  font-weight: 400;
+  text-align: right;
+}
+
+.sheet td {
+  width: 45%;
+  padding: 1px 0;
+}
+
+.sheet-move {
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  font-weight: 560;
+}
+
+.sheet-move:hover {
+  background: var(--felt);
+}
+
+.sheet-move[aria-current] {
+  background: var(--boxwood);
+  color: var(--boxwood-ink);
+}
+
+.sheet-move[data-illegal] {
+  color: var(--flag);
+  text-decoration: underline wavy;
+  text-underline-offset: 3px;
+}
+
+.sheet-move[data-illegal][aria-current] {
+  background: var(--flag);
+  color: #fff;
+}
+
+.sheet-move[data-admin] {
+  font-style: italic;
+}
+
+.sheet-move[data-opening] {
+  color: var(--ink-soft);
+}
+
+.sheet-move sup {
+  margin-left: 2px;
+  color: var(--flag);
+  font-size: 0.7em;
+}
+
+.sheet-move[aria-current] sup {
+  color: inherit;
+}
+
+.sheet-empty {
+  flex: 1;
+  padding: var(--gap-4);
+  border: 1px dashed var(--rule);
+  border-radius: var(--corner);
+  color: var(--ink-soft);
+}
+
+/* ---- an illegal move waiting for a decision ---- */
+
+.illegal {
+  padding: var(--gap-3) var(--gap-4);
+  border: 2px solid var(--flag);
+  border-radius: var(--corner);
+  background: var(--table);
+}
+
+.illegal-who {
+  color: var(--flag);
+  font-weight: 650;
+}
+
+.illegal-move {
+  margin: var(--gap-1) 0;
+  font-size: var(--step-3);
+  font-weight: 700;
+  font-stretch: 118%;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.illegal-reading {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.illegal details {
+  margin-top: var(--gap-2);
+  font-size: var(--step--1);
+}
+
+.illegal details pre {
+  max-height: 110px;
+  margin-top: var(--gap-1);
+  overflow-y: auto;
+  color: var(--ink-soft);
+}
+
+.illegal-choices,
+.illegal-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+  margin-top: var(--gap-3);
+}
+
+.illegal-hand p {
+  flex: 1 1 100%;
+  font-weight: 620;
+}
+
+/* ---- controls and the chosen move ---- */
+
+.game-controls {
+  grid-area: controls;
+  min-width: 0;
+}
+
+.controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+}
+
+.controls-gap {
+  flex: 1;
+}
+
+.game-problem {
+  margin-bottom: var(--gap-2);
+  color: var(--flag);
+}
+
+.game-detail {
+  grid-area: detail;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.detail {
+  font-size: var(--step--1);
+}
+
+.detail h3 {
+  margin: 0;
+  font-size: var(--step-0);
+  font-weight: 650;
+}
+
+.detail h3 span {
+  margin-left: var(--gap-2);
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.detail-flag {
+  color: var(--flag);
+  font-weight: 620;
+}
+
+.detail-facts {
+  color: var(--ink-soft);
+}
+
+.detail-comment {
+  margin-top: var(--gap-1);
+  font-size: var(--step-0);
+}
+
+.detail-block {
+  margin-top: var(--gap-2);
+}
+
+.detail-block h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 620;
+}
+
+.detail-block ol {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.detail-block pre {
+  margin-top: var(--gap-1);
+  color: var(--ink-soft);
+}
