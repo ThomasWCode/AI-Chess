@@ -22,6 +22,16 @@ export interface SearchLimit {
   depth?: number
 }
 
+/**
+ * How a position was reached: a position, and the moves played from it as squares. An engine
+ * given this knows which positions have come up before, and so sees a draw by repetition
+ * coming; one given only the position it is to move in does not.
+ */
+export interface SearchHistory {
+  startFen: string
+  moves: string[]
+}
+
 /** Reads the score, depth and bound out of one `info` line. Returns null for a line without a score. */
 export function parseInfo(line: string): (EngineScore & { depth: number; bound: boolean }) | null {
   const words = line.split(/\s+/)
@@ -79,6 +89,9 @@ export class UciEngine {
 
   /** How long a program is given to say it is a UCI engine. */
   static startTimeoutMs = 10_000
+
+  /** How long past its time limit a search is waited for before the engine is given up on. */
+  static searchGraceMs = 60_000
 
   /** Starts the engine and sets it up. Rejects if it does not answer as a UCI engine. */
   static async start(
@@ -161,7 +174,12 @@ export class UciEngine {
   }
 
   /** Searches a position. A signal that fires makes the engine stop and answer with what it has. */
-  search(fen: string, limit: SearchLimit, signal?: AbortSignal): Promise<SearchResult> {
+  search(
+    fen: string,
+    limit: SearchLimit,
+    signal?: AbortSignal,
+    history?: SearchHistory
+  ): Promise<SearchResult> {
     return this.inTurn(async () => {
       let latest: EngineScore & { depth: number } = { depth: 0 }
       let bestMove: string | null = null
@@ -174,11 +192,16 @@ export class UciEngine {
       }
       signal?.addEventListener('abort', stop, { once: true })
       try {
-        this.send(`position fen ${fen}`)
+        this.send(
+          history?.moves.length
+            ? `position fen ${history.startFen} moves ${history.moves.join(' ')}`
+            : `position fen ${fen}`
+        )
         const go = limit.depth
           ? `go depth ${limit.depth}`
           : `go movetime ${limit.movetimeMs ?? 300}`
-        const budget = (limit.movetimeMs ?? 0) + 60_000 + (limit.depth ?? 0) * 5_000
+        const budget =
+          (limit.movetimeMs ?? 0) + UciEngine.searchGraceMs + (limit.depth ?? 0) * 5_000
         const waiting = this.until((line) => {
           if (line.startsWith('bestmove')) {
             const move = line.split(/\s+/)[1]
@@ -195,6 +218,12 @@ export class UciEngine {
         this.send(go)
         if (signal?.aborted) stop()
         await waiting
+      } catch (error) {
+        // The search never ended, so the engine may still be on it: its answer, when it came,
+        // would be taken for the next position's. It is stopped for good, and whoever holds
+        // it starts another.
+        this.kill('The engine did not finish a search')
+        throw error
       } finally {
         signal?.removeEventListener('abort', stop)
       }
@@ -212,6 +241,13 @@ export class UciEngine {
 
   get alive(): boolean {
     return this.dead === null
+  }
+
+  /** Stops the engine at once and marks it as gone. */
+  private kill(why: string): void {
+    if (this.dead) return
+    this.dead = new Error(why)
+    if (this.child.exitCode === null) this.child.kill()
   }
 
   quit(): void {

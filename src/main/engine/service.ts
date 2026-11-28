@@ -8,7 +8,7 @@ import { legalMoves } from '../core/rules'
 import type { Player, PlayerAnswer, TurnRequest } from '../players/types'
 import { isEngineSafe } from '../core/rules'
 import { Analyst } from './analyst'
-import { UciEngine } from './uci'
+import { UciEngine, type SearchHistory } from './uci'
 
 /**
  * Where the engine is: the path in `engines/engine.json`, which the setup script writes.
@@ -27,6 +27,21 @@ export function locateEngine(folders: string[], override?: string): string | nul
     }
   }
   return null
+}
+
+/**
+ * The game so far, in the form an engine takes it, so that it knows which positions have
+ * already come up. An illegal move that was let stand cannot be replayed by an engine, so the
+ * history starts from the position after the last one; if even that is a position no game can
+ * reach, there is no history to give.
+ */
+export function historyFor(turn: Pick<TurnRequest, 'fen' | 'moves'>): SearchHistory | undefined {
+  const lastIllegal = turn.moves.map((move) => move.legal).lastIndexOf(false)
+  const played = turn.moves.slice(lastIllegal + 1)
+  if (!played.length) return undefined
+  const startFen = played[0].fenBefore
+  if (!isEngineSafe(startFen)) return undefined
+  return { startFen, moves: played.map((move) => move.uci) }
 }
 
 /** The engine in a seat, at full strength or limited to a rating. */
@@ -55,7 +70,12 @@ export class EnginePlayer implements Player {
       return { moveText: legalMoves(turn.fen)[0]?.uci ?? '', durationMs: 0 }
     }
     const engine = await this.start()
-    const found = await engine.search(turn.fen, { movetimeMs: this.seat.moveTimeMs ?? 300 }, signal)
+    const found = await engine.search(
+      turn.fen,
+      { movetimeMs: this.seat.moveTimeMs ?? 300 },
+      signal,
+      historyFor(turn)
+    )
     return { moveText: found.bestMove ?? '', durationMs: Date.now() - started }
   }
 
