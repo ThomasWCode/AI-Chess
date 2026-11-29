@@ -121,6 +121,30 @@ describe('GameManager', () => {
   })
 })
 
+describe('what the window is sent last', () => {
+  it('is the game with the verdict the engine added as it heard of the change', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aichess-games-'))
+    const store = new Store(dir)
+    stores.push(store)
+    const updates: GameView[] = []
+    const games: GameManager = new GameManager({
+      store,
+      playerDeps: () => ({ sessionsDir: dir, commentary: false }),
+      onUpdate: (view) => updates.push(view),
+      onChange: (game) => {
+        const bare = game.moves.find((move) => !move.eval)
+        if (bare) games.runner(game.id)?.setEval(bare.ply, { win: 60 })
+      }
+    })
+    const started = games.start(config({ stepMode: true }))
+    if (!started.ok) throw new Error(started.error)
+    await new Promise((resolve) => setImmediate(resolve))
+    games.act(started.value, { type: 'force-move', move: { from: 'e2', to: 'e4' } })
+    expect(updates[updates.length - 1].game.moves[0].eval).toEqual({ win: 60 })
+    games.abortAll()
+  })
+})
+
 describe('toView', () => {
   it('gives the board what it needs to let someone move', async () => {
     const { games, finished } = manager()
