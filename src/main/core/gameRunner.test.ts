@@ -120,6 +120,21 @@ describe('an illegal move with the admin deciding', () => {
     expect(isRated(end)).toBe(true)
   })
 
+  it('keeps the thinking behind the answer, while it waits and afterwards', async () => {
+    const { runner, white } = game(['Qh5', 'e4'], [], { maxPlies: 1 })
+    const plain = white.requestMove.bind(white)
+    white.requestMove = async (turn, signal) => ({
+      ...(await plain(turn, signal)),
+      reasoningSummary: 'The queen looks free to go.'
+    })
+    void runner.run()
+    const paused = await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    expect(paused.pendingIllegal?.reasoningSummary).toBe('The queen looks free to go.')
+    runner.decideIllegal({ action: 'retry' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0].attempts[0].reasoningSummary).toBe('The queen looks free to go.')
+  })
+
   it('plays the move anyway when told to, and stops counting the game', async () => {
     const { runner, black } = game(['Qh5'], ['e5'], { maxPlies: 2 })
     void runner.run()
@@ -287,6 +302,17 @@ describe('admin controls', () => {
     const end = await running
     expect(end).toMatchObject({ status: 'interrupted', termination: 'aborted' })
     expect(end.result).toBeUndefined()
+  })
+
+  it('says when it will pause, and that can be called off', async () => {
+    const { runner } = game([], [])
+    void runner.run()
+    await until(runner, (s) => s.thinking !== undefined)
+    runner.pause()
+    expect(runner.snapshot()).toMatchObject({ status: 'running', pausing: true })
+    runner.resume()
+    expect(runner.snapshot().pausing).toBeUndefined()
+    runner.abort()
   })
 
   it('takes back the last move', async () => {

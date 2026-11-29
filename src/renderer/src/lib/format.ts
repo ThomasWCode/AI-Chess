@@ -1,4 +1,11 @@
-import type { GameSnapshot, MoveClass, MoveEval, SeatState, Termination } from '@shared/types'
+import type {
+  GameSnapshot,
+  MoveClass,
+  MoveEval,
+  SeatState,
+  Termination,
+  Usage
+} from '@shared/types'
 
 /** `0:07`, `2:15`, `1:02:09`. */
 export function clock(ms: number): string {
@@ -28,6 +35,12 @@ export function money(usd: number): string {
 
 export function count(n: number): string {
   return n.toLocaleString('en-GB')
+}
+
+/** `1,200 in, 80 out`, with how much of what came out was thinking where a route says. */
+export function tokens(usage: Usage): string {
+  const thinking = usage.reasoningTokens ? ` (${count(usage.reasoningTokens)} thinking)` : ''
+  return `${count(usage.inputTokens)} in, ${count(usage.outputTokens)} out${thinking}`
 }
 
 export function seatCost(seat: SeatState): string {
@@ -62,7 +75,11 @@ export function resultLine(game: GameSnapshot): string {
 
 /** Why a game does not count for ratings, or null when it does. */
 export function unratedReason(game: GameSnapshot): string | null {
-  if (!game.result) return 'It has no result.'
+  return game.result ? bentReason(game) : 'It has no result.'
+}
+
+/** What has already stopped a game counting for ratings, whether or not it is over. */
+export function bentReason(game: GameSnapshot): string | null {
   if (game.flags.toolUse) return 'A model used a tool.'
   if (game.flags.illegalPlayed) return 'An illegal move was let stand.'
   if (game.flags.interfered) return "You spoke into a model's game."

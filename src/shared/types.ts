@@ -8,7 +8,7 @@ export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0
 /** How much of the position a model is given each turn. */
 export type InfoLevel = 'blind' | 'moves' | 'board' | 'board+legal'
 
-export const INFO_LEVELS: { id: InfoLevel; name: string; about: string }[] = [
+export const INFO_LEVELS: { id: InfoLevel; name: string; short?: string; about: string }[] = [
   {
     id: 'blind',
     name: 'Blind',
@@ -19,6 +19,7 @@ export const INFO_LEVELS: { id: InfoLevel; name: string; about: string }[] = [
   {
     id: 'board+legal',
     name: 'Board and legal moves',
+    short: 'Board + legal',
     about: 'Given the position, the moves and the list of legal moves.'
   }
 ]
@@ -109,13 +110,30 @@ export function seatTitle(seat: SeatSpec): string {
   return isLlmRoute(seat.route) ? (seat.model ?? '?') : competitorLabel(seat)
 }
 
-/** How a model seat is set up, in words: `Anthropic API, low effort, told the board`. Empty for other seats. */
-export function seatDetail(seat: SeatSpec): string {
+/** How much of the position a model seat is given, by name. Empty for other seats. */
+export function seatLevel(seat: SeatSpec): string {
   if (!isLlmRoute(seat.route)) return ''
-  const level = INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.name.toLowerCase()
-  return [routeName(seat.route), seat.effort ? `${seat.effort} effort` : '', level]
+  return INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.name
+}
+
+/** The same in as few words as a label has room for. */
+export function seatLevelShort(seat: SeatSpec): string {
+  if (!isLlmRoute(seat.route)) return ''
+  const level = INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!
+  return level.short ?? level.name
+}
+
+/** How a model seat is reached and how hard it thinks: `Anthropic API, low effort`. Empty for other seats. */
+export function seatRoute(seat: SeatSpec): string {
+  if (!isLlmRoute(seat.route)) return ''
+  return [routeName(seat.route), seat.effort ? `${seat.effort} effort` : '']
     .filter(Boolean)
     .join(', ')
+}
+
+/** How a model seat is set up, in words: `Anthropic API, low effort, told the board`. Empty for other seats. */
+export function seatDetail(seat: SeatSpec): string {
+  return [seatRoute(seat), seatLevel(seat).toLowerCase()].filter(Boolean).join(', ')
 }
 
 /** What happens when a model gives an illegal move. */
@@ -181,6 +199,8 @@ export interface Attempt {
   moveText: string
   reason: IllegalReason
   rawReply?: string
+  /** A summary of the thinking behind it, where the route provides one. */
+  reasoningSummary?: string
   durationMs?: number
   usage?: Usage
   costUsd?: number
@@ -270,6 +290,8 @@ export interface PendingIllegal {
   moveText: string
   reason: IllegalReason
   rawReply?: string
+  /** A summary of the thinking behind it, where the route provides one. */
+  reasoningSummary?: string
   /** How the app reads the move as squares, when it can tell which piece was meant. */
   reading?: SquareMove
   /** How many illegal answers this turn so far, this one included. */
@@ -321,6 +343,8 @@ export interface GameSnapshot {
   statusNote?: string
   /** Whether the game is waiting for the admin before every move, as it stands now. */
   stepMode: boolean
+  /** Set when the game will pause once the move being thought about has been played. */
+  pausing?: boolean
   fen: string
   startFen: string
   turn: Color

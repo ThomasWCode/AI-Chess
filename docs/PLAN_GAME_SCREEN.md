@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: planned, not built.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and ticks its own section in the same pull request that builds it.
+> **Status: 1.1.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -67,6 +67,8 @@ Each release is a branch `vX.Y.Z`, the version raised in `package.json`, the REA
 ---
 
 ## 1.1.0: fixes
+
+> **Built.** Beyond what is written: "Pause" now says "Pausing…" while the move being thought about is waited for, and can be called off, since Space has to know which it is doing. Stockfish 19 renamed its Linux and macOS downloads, so the setup script knows both names. The side column is 320 to 360 px by the window's width.
 
 ### 1. The screen fits its window
 
