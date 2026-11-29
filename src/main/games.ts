@@ -109,7 +109,9 @@ export class GameManager {
     }
     runner.onChange((game) => {
       this.deps.onChange?.(game, seriesId)
-      this.deps.onUpdate(this.toView(game))
+      // Read again: the engine may have added a verdict at once, and what is sent last must be
+      // the game as it now stands.
+      this.deps.onUpdate(this.toView(runner.snapshot()))
     })
     runner.onMove((_move, game) => save(game))
     const opening = runner.snapshot()

@@ -248,6 +248,39 @@ describe('looking at a game as it is played', () => {
     expect(engine.running()).toMatchObject({ kind: 'long', fen: START_FEN })
   })
 
+  it('gives a move taken back and played again its verdict, though nothing is left to look at', async () => {
+    const { watch, game, play, takeBack, engine } = table()
+    watch.update(game, true)
+    await settle()
+    await engine.running().answer()
+    await engine.running().answer()
+    const again = (): void => {
+      watch.update(game, true)
+    }
+    play('e4')
+    await settle()
+    await engine.running().answer()
+    await engine.running().answer()
+    expect(game.moves[0].eval?.class).toBeDefined()
+    takeBack()
+    play('e4')
+    again()
+    expect(game.moves[0].eval?.class).toBeDefined()
+  })
+
+  it('keeps what a long look had found when the app closes', async () => {
+    const { watch, game, play, engine, saves } = table()
+    watch.update(game, false)
+    play('e4')
+    await catchUp(engine)
+    const before = saves()
+    engine.running().deepen(-55, 30)
+    expect(saves()).toBe(before)
+    watch.close()
+    expect(saves()).toBe(before + 1)
+    expect(game.moves[0].eval).toMatchObject({ depth: 30 })
+  })
+
   it('is not stopped by a pause, and is not asked for again when its time is up', async () => {
     const { watch, game, engine } = table()
     watch.update(game, false)

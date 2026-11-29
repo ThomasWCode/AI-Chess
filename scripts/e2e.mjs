@@ -577,8 +577,12 @@ try {
       await page.waitForSelector('.evalgraph')
       await page.locator('.sheet-move').nth(1).click()
       await page.waitForSelector('.detail-verdict')
-      if (!(await text('.plate-facts')).includes('Accuracy'))
-        throw new Error('no accuracy is shown')
+      // A figure comes from the first glance, and the accuracy from the proper look after it.
+      await page.waitForFunction(
+        () => document.querySelector('.plate-facts')?.textContent.includes('Accuracy'),
+        null,
+        { timeout: 30000 }
+      )
     })
 
     await check('the engine’s view can be hidden', async () => {
