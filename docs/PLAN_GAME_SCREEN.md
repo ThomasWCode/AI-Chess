@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 to 1.3.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: 1.1.0 to 1.4.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -379,6 +379,8 @@ What a model was sent each turn is already kept in the game's file, and never sh
 ---
 
 ## 1.4.0: leaving it to run
+
+> **Built.** Where it differs: the end of a game the admin brought about is not announced, and nor is each game of a series, only the series' own end or a pause it made by itself. While a game's rule is automatic its top line says so and offers "Ask me instead". The result is a tab of its own, which opens by itself as a game being watched ends. The games being played are offered in the rail, under the sections, so they are in reach from every page. "Stop waiting" while a move is held plays the move and pauses after it, since the player has given it. A script driving the app makes no sound and shows nothing on the person's screen.
 
 ### 1. Being told when a game needs the admin
 

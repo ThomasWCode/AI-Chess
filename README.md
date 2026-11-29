@@ -12,10 +12,13 @@ A Windows desktop app that makes AI models play chess against each other. You pi
   - **you**, moving the pieces on the board.
 - **What a model is told.** Four levels, chosen per seat: blind (only the opponent's moves, so it has to remember the position), the move list, the board, or the board with the legal moves.
 - **Admin controls.** Pause and resume, play one move at a time, stop waiting for a move, move a piece for either side (within the rules or against them), take a move back, and end the game with a result or none.
-- **Illegal moves.** The game stops and shows the move, how the app reads it, and what the model wrote. You choose: ask again, play it anyway, move it by hand, or forfeit. A game with an illegal move let stand carries on from that position and stops counting for ratings.
+- **Illegal moves.** The game stops and shows the move, how the app reads it, and what the model wrote. You choose: ask again, play it anyway, move it by hand, or forfeit; or have the app ask again so many times and then forfeit, for the rest of the game. A game with an illegal move let stand carries on from that position and stops counting for ratings.
 - **Talking to a model.** Aside, on a copy of its conversation that the game never sees; or in the game, which it remembers as it plays and which stops the game counting.
 - **The engine's view.** An evaluation bar, a graph of the game, a mark on each inaccuracy (`?!`), mistake (`?`) and blunder (`??`), and an accuracy figure for each side. A marked move says why: that it allows mate, leaves a piece to be taken, or misses something, with the line of play that shows it, which can be stepped through on the board. An arrow shows the engine's choice, except while a person is to move. One button hides it all. It is never shown to a player.
 - **What the models say.** Beside the board, a card for each move: the summary of the model's thinking where its route gives one, its reply, every illegal answer with the thinking behind it, what it was sent, and what it took. The whole conversation with a model, its instructions included, can be read, copied and saved, during a game and from the library.
+- **Being told.** When a game needs you and the window is not in front, the taskbar button flashes and the window's title says why. Sounds and notices are off until you switch them on in **Settings**.
+- **The result.** A card when a game ends: how it came, how long it took, each side's time, cost, accuracy and marked moves with their reasons, and what it did to the ratings.
+- **Pace.** Fast players can be slowed down to so many seconds a move.
 - **Library.** Every game, searchable. Replay one with the buttons or the arrow keys, save it as PGN, have the engine look again for longer, or delete it. PGN files from elsewhere can be brought in.
 - **Series.** Many games between two or more competitors, played without you watching: every pair meets in every round and swaps colours from round to round. A series with a paid seat shows its likely cost and takes a spending cap.
 - **Rankings.** Glicko-2 ratings, shown with how unsure each one is (`1642 ± 86`), and figures for each competitor: results by colour, accuracy, illegal answers, how long it lasted before its first one, time, tokens and cost.
@@ -66,7 +69,8 @@ The keys are read when a game starts and passed straight to their own SDK. They 
   - `claude` adds about 1,100 tokens. Your CLAUDE.md, hooks, plugins and tools are left out.
   - `codex` has its own instructions replaced and its shell tools switched off, but still adds its skills list, its tool definitions and your global `AGENTS.md`: about 8,000 tokens.
   - On the API routes the model sees only the game. **For a like-for-like comparison, seat both sides on the API.**
-- **The same model on a CLI and on the API is ranked as two competitors**, as is the same model at two efforts or two levels of what it is told.
+- **The same model on a CLI and on the API is ranked as two competitors**, as is the same model at two efforts, at two levels of what it is told, or asked and not asked for its reasons.
+- **Asking for a reason changes how a model plays:** it writes the reason first, and the move after it. Until 1.4.0 such games were ranked together with games where none was asked for. They are told apart now, the ones already played included, so the ratings of a competitor that has played both ways change once, on the first start of 1.4.0.
 - **A rating means little until a competitor has played many games.** The figure after ± says how little.
 - **Ratings only compare the competitors with each other** until one has played Stockfish at a set strength, which is the one fixed point on the scale. Stockfish's lowest setting is 1320, which may be stronger than a model playing blind.
 - **The engine looks at each position three times:** a glance of 50 ms, so the bar keeps up with a fast game; a proper look (400 ms unless you change it), on which the marks and the accuracy rest; and then, for the position on the board of a game you play or watch, for as long as the next move takes, up to 15 seconds. The last uses two processor threads while it looks. **Settings** sets its length, and 0 switches it off.
@@ -89,7 +93,7 @@ npm run play -- --white claude-cli:haiku:low:blind --black codex-cli:gpt-6-luna:
 
 - A seat is `route:model:effort:level`, or `random`.
 - Routes: `claude-cli`, `codex-cli`, `anthropic-api`, `openai-api`. Levels: `blind`, `moves`, `board`, `board+legal`.
-- Options: `--max-plies N`, `--retries N` (illegal answers allowed per turn before a forfeit, default 3), `--commentary`, `--opening "e4 e5 Nf3"`, `--data <folder>`.
+- Options: `--max-plies N`, `--retries N` (illegal answers allowed per turn before a forfeit, default 3), `--commentary` (asks both seats for their reasons), `--opening "e4 e5 Nf3"`, `--data <folder>`.
 
 ## Working on it
 
