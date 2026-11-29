@@ -67,11 +67,21 @@ export class Analyst {
     return fromSideToMove(found, turnOf(fen), found.depth, found.bestMove ?? undefined)
   }
 
-  /** The engine's view of one move, or null when either position around it cannot be judged. */
-  async judge(move: MoveRecord, limit?: SearchLimit): Promise<MoveEval | null> {
+  /**
+   * The engine's view of one move, or null when either position around it cannot be judged.
+   *
+   * `drewTheGame` is for a move that ended the game in a draw the position alone does not
+   * show, which is a draw by repetition. The position after it may look winning; the game was
+   * drawn all the same, and the move is judged as the draw it made.
+   */
+  async judge(
+    move: MoveRecord,
+    limit?: SearchLimit,
+    drewTheGame = false
+  ): Promise<MoveEval | null> {
     const [before, after] = await Promise.all([
       this.evaluate(move.fenBefore, limit),
-      this.evaluate(move.fenAfter, limit)
+      drewTheGame ? finalEval('1/2-1/2', false) : this.evaluate(move.fenAfter, limit)
     ])
     if (!after) return null
     if (!before || !move.legal) {

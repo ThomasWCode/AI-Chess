@@ -1,7 +1,7 @@
 // What the library can do to games that are no longer being played: bring them in from a PGN
 // file, and have the engine look at them again.
 
-import type { GameView, MoveEval, MoveRecord, Outcome } from '@shared/types'
+import type { GameSnapshot, GameView, MoveEval, MoveRecord, Outcome } from '@shared/types'
 import { gameFromPgn, splitPgn } from './core/pgnImport'
 import type { SearchLimit } from './engine/uci'
 import { toView, type GameManager } from './games'
@@ -32,7 +32,18 @@ export function importGames(store: Store, text: string): number {
 
 /** The part of the analyst this needs, so a test can stand in for it. */
 export interface Judge {
-  judge(move: MoveRecord, limit?: SearchLimit): Promise<MoveEval | null>
+  judge(move: MoveRecord, limit?: SearchLimit, drewTheGame?: boolean): Promise<MoveEval | null>
+}
+
+/**
+ * Whether a move ended its game in a draw by repetition. The position after such a move does
+ * not show the draw, so the engine has to be told.
+ */
+export function endedInDraw(
+  game: Pick<GameSnapshot, 'termination' | 'moves'>,
+  ply: number
+): boolean {
+  return game.termination === 'threefold-repetition' && ply === game.moves.length
 }
 
 export interface ReanalyseDeps {
@@ -58,8 +69,9 @@ export async function reanalyse(
   // every later look at the game reads. The verdicts go there, and it saves itself.
   const runner = games.runner(id)
   if (runner) {
-    for (const move of runner.snapshot().moves) {
-      const verdict = await judge.judge(move, limit)
+    const game = runner.snapshot()
+    for (const move of game.moves) {
+      const verdict = await judge.judge(move, limit, endedInDraw(game, move.ply))
       // Deleted while the engine was looking: there is nothing left to add to.
       if (games.runner(id) !== runner) return { ok: true }
       if (verdict) runner.setEval(move.ply, verdict)
@@ -71,7 +83,7 @@ export async function reanalyse(
   const stored = store.loadGame(id)
   if (!stored) return { ok: false, error: 'That game is not in the library.' }
   for (const move of stored.game.moves) {
-    const verdict = await judge.judge(move, limit)
+    const verdict = await judge.judge(move, limit, endedInDraw(stored.game, move.ply))
     if (!store.hasGame(id)) return { ok: true }
     if (verdict) move.eval = verdict
     deps.send(toView(stored.game))

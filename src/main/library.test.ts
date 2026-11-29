@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { GameConfig, GameView, MoveEval } from '@shared/types'
 import { UciEngine } from './engine/uci'
 import { GameManager } from './games'
-import { importGames, reanalyse, type Judge } from './library'
+import { endedInDraw, importGames, reanalyse, type Judge } from './library'
 import { Store } from './store/store'
 
 const stores: Store[] = []
@@ -156,5 +156,35 @@ describe('a program that is not an engine', () => {
       UciEngine.startTimeoutMs = before
     }
     expect(child?.killed).toBe(true)
+  })
+})
+
+describe('endedInDraw', () => {
+  const moves = [{}, {}, {}] as never[]
+
+  it('is true only for the last move of a game drawn by repetition', () => {
+    expect(endedInDraw({ termination: 'threefold-repetition', moves }, 3)).toBe(true)
+    expect(endedInDraw({ termination: 'threefold-repetition', moves }, 2)).toBe(false)
+    expect(endedInDraw({ termination: 'checkmate', moves }, 3)).toBe(false)
+    expect(endedInDraw({ termination: undefined, moves }, 3)).toBe(false)
+  })
+
+  it('is passed to the judge when a game is looked at again', async () => {
+    const { store, games } = setup()
+    importGames(store, GOOD)
+    const stored = store.loadGame(store.listGames()[0].id)!
+    stored.game.termination = 'threefold-repetition'
+    store.saveGame(stored.game, stored.transcripts)
+    const told: boolean[] = []
+    const recording: Judge = {
+      judge: async (_move, _limit, drewTheGame) => {
+        told.push(drewTheGame === true)
+        return { win: 50 }
+      }
+    }
+    await reanalyse({ games, store, judge: recording, send: () => undefined }, stored.game.id, {
+      movetimeMs: 1
+    })
+    expect(told).toEqual([false, true])
   })
 })
