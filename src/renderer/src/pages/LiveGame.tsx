@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  START_FEN,
   colorName,
   gameAccuracy,
   seatDetail,
@@ -398,6 +399,10 @@ export function LiveGame(props: {
   const unrated = over ? unratedReason(game) : null
 
   const hasEval = game.moves.some((m) => m.eval)
+  // Before any move the bar shows the game as level, which is true of the usual starting
+  // position. A game set up from some other position may be won or lost before it begins,
+  // and the engine's view of that position is not kept, so there the bar shows nothing.
+  const startWin = ply === 0 && hasEval && game.startFen === START_FEN ? 50 : undefined
   const accuracy = showEval ? gameAccuracy(game.moves) : { w: undefined, b: undefined }
   const shownEval = showEval ? move?.eval : undefined
 
@@ -463,7 +468,7 @@ export function LiveGame(props: {
       <div className="game-board" data-eval={showEval || undefined}>
         {showEval && (
           <EvalBar
-            win={shownEval?.win ?? (ply === 0 && hasEval ? 50 : undefined)}
+            win={shownEval?.win ?? startWin}
             label={shownEval ? evalLabel(shownEval) : '0.0'}
             whiteAtBottom={bottom === 'w'}
           />
