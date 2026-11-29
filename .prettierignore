@@ -8,4 +8,5 @@ private
 engines
 PROGRESS.md
 .github/workflows/author-check.yml
+.github/workflows/claude.yml
 .impeccable
