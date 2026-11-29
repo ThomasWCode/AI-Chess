@@ -26,13 +26,16 @@ export interface AppSettings {
   prices: PriceRow[]
   /** How long the engine looks at each position while a game is played, in milliseconds. */
   analysisMs: number
+  /** How long it keeps looking at the position on the board, in seconds; 0 not to. */
+  longLookSeconds: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   claudeCommand: '',
   codexCommand: '',
   prices: [],
-  analysisMs: 400
+  analysisMs: 400,
+  longLookSeconds: 15
 }
 
 /** Everything the Settings screen shows. */
@@ -74,6 +77,7 @@ export function cleanSettings(raw: Partial<AppSettings> | null | undefined): App
     })
   }
   const analysisMs = Number(raw?.analysisMs)
+  const longLook = Number(raw?.longLookSeconds ?? DEFAULT_SETTINGS.longLookSeconds)
   return {
     claudeCommand: String(raw?.claudeCommand ?? '').trim(),
     codexCommand: String(raw?.codexCommand ?? '').trim(),
@@ -81,6 +85,8 @@ export function cleanSettings(raw: Partial<AppSettings> | null | undefined): App
     analysisMs:
       analysisMs >= 50 && analysisMs <= 60_000
         ? Math.round(analysisMs)
-        : DEFAULT_SETTINGS.analysisMs
+        : DEFAULT_SETTINGS.analysisMs,
+    longLookSeconds:
+      longLook >= 0 && longLook <= 600 ? Math.round(longLook) : DEFAULT_SETTINGS.longLookSeconds
   }
 }

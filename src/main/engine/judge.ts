@@ -14,6 +14,8 @@ export interface PositionEval {
   mate?: number
   /** The engine's choice in this position. */
   bestMove?: string
+  /** How it expects play to go on, as squares, its choice first. */
+  line?: string[]
   depth: number
 }
 
@@ -27,15 +29,17 @@ export function fromSideToMove(
   score: EngineScore,
   turn: Color,
   depth = 0,
-  bestMove?: string
+  bestMove?: string,
+  line?: string[]
 ): PositionEval {
   const sign = turn === 'w' ? 1 : -1
+  const rest = { bestMove, depth, ...(line ? { line } : {}) }
   if (score.mate !== undefined) {
     const mate = score.mate * sign
-    return { win: mate > 0 ? 100 : 0, mate, bestMove, depth }
+    return { win: mate > 0 ? 100 : 0, mate, ...rest }
   }
   const cp = (score.cp ?? 0) * sign
-  return { win: winPercentFromCp(cp), cp, bestMove, depth }
+  return { win: winPercentFromCp(cp), cp, ...rest }
 }
 
 /** A position where the game has already ended. */

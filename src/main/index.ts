@@ -16,13 +16,14 @@ import { computeStats } from '@shared/stats'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
-import { endedInDraw, importGames, reanalyse } from './library'
+import { importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
 import { DEFAULT_PRICES } from './players/api/pricing'
 import { Catalog } from './players/catalog'
 import { ProviderError } from './players/types'
 import { EngineService, locateEngine } from './engine/service'
+import { Watch } from './engine/watch'
 import { SeriesManager } from './series/manager'
 import { Store } from './store/store'
 
@@ -145,19 +146,20 @@ app.whenReady().then(() => {
     onUpdate: send,
     onFinished: (game, seriesId) => series.gameFinished(game, seriesId),
     onSpentAfterEnd: (game, seriesId) => series.gameCostChanged(game, seriesId),
-    onMove: (runner, ply) => {
-      const game = runner.snapshot()
-      const move = game.moves[ply - 1]
-      if (!move || !engines.analyst) return
-      void engines.analyst.judge(move, undefined, endedInDraw(game, ply)).then((verdict) => {
-        // The move may have been taken back while the engine was looking at it.
-        const now = runner.snapshot().moves[ply - 1]
-        if (!verdict || !now || now.fenAfter !== move.fenAfter) return
-        runner.setEval(ply, verdict)
-        games.resave(runner.id)
-      })
-    }
+    onChange: (game, seriesId) => watch?.update(game, seriesId !== undefined),
+    onRemoved: (id) => watch?.gone(id),
+    judging: (id) => watch?.behind(id) ?? 0
   })
+  const watch: Watch | null =
+    engines.analyst &&
+    new Watch({
+      analyst: engines.analyst,
+      game: (id) => games.runner(id)?.snapshot(),
+      setEval: (id, ply, verdict) => games.runner(id)?.setEval(ply, verdict),
+      save: (id) => games.resave(id),
+      changed: (id) => games.refresh(id),
+      longMs: () => settings.longLookSeconds * 1000
+    })
 
   const series: SeriesManager = new SeriesManager({
     load: () => store.listSeries(),
@@ -274,6 +276,7 @@ app.whenReady().then(() => {
   })
 
   app.on('before-quit', () => {
+    watch?.close()
     games.abortAll()
     engines.quit()
   })

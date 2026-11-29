@@ -236,6 +236,29 @@ withEngine('the real engine', () => {
     }
   }, 30_000)
 
+  it('reports scores of rising depth as it looks, and stops when told to', async () => {
+    const engine = await UciEngine.start(enginePath!, { Threads: 1, Hash: 16 })
+    try {
+      const depths: number[] = []
+      const stop = new AbortController()
+      const found = await engine.search(
+        START_FEN,
+        { movetimeMs: 20_000 },
+        stop.signal,
+        undefined,
+        (score) => {
+          depths.push(score.depth)
+          if (score.depth >= 8) stop.abort()
+        }
+      )
+      expect(depths.length).toBeGreaterThan(3)
+      expect([...depths].sort((a, b) => a - b)).toEqual(depths)
+      expect(found.line?.length).toBeGreaterThan(0)
+    } finally {
+      engine.quit()
+    }
+  }, 30_000)
+
   it('plays a legal move as an opponent of limited strength', async () => {
     const player = new EnginePlayer({ route: 'stockfish', elo: 1320, moveTimeMs: 100 }, enginePath!)
     try {

@@ -210,6 +210,26 @@ export interface Attempt {
 
 export type MoveClass = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
+export type Piece = 'p' | 'n' | 'b' | 'r' | 'q'
+
+/** Why the engine marked a move down, from its own line of play and the pieces along it. */
+export type Why =
+  /** The move ended the game level when its player was ahead. */
+  | { kind: 'draws'; how: 'repetition' | 'stalemate' | 'insufficient-material' | 'fifty-move-rule' }
+  | { kind: 'allows-mate'; moves: number }
+  | { kind: 'missed-mate'; moves: number }
+  /** The piece that moved is taken at once, for whatever `won` holds. */
+  | { kind: 'hangs-moved'; piece: Piece; square: string; won: Piece[] }
+  /** Another piece is taken where it stands, for nothing. */
+  | { kind: 'hangs'; piece: Piece; square: string }
+  | { kind: 'loses'; lost: Piece[]; won: Piece[]; promotes?: Piece; moves: number }
+  | { kind: 'missed-win'; won: Piece[]; lost: Piece[]; promotes?: Piece }
+  /**
+   * None of the above. `none`: no material is lost in the line. `anyway`: no more is lost than
+   * the engine's own choice loses. `unsettled`: the line ends in the middle of an exchange.
+   */
+  | { kind: 'position'; material: 'none' | 'anyway' | 'unsettled' }
+
 /** The engine's view of a move. Scores are from White's side. */
 export interface MoveEval {
   /** White's chance of winning after the move, 0 to 100. This is what the eval bar shows. */
@@ -227,6 +247,13 @@ export interface MoveEval {
   accuracy?: number
   class?: MoveClass
   depth?: number
+  /** How things stood before the move. Kept, with the three below, for a move that was marked down. */
+  before?: { win: number; cp?: number; mate?: number }
+  /** The engine's line after the move, in standard notation. */
+  line?: string[]
+  /** The engine's own choice in place of the move, and how it expected play to go on. */
+  bestLine?: string[]
+  why?: Why
 }
 
 export interface MoveRecord {
@@ -465,6 +492,8 @@ export interface GameView {
   destinations: Record<string, string[]>
   /** Whether the side to move is in check. */
   check: boolean
+  /** How many of its positions the engine has still to look at properly. */
+  judging?: number
 }
 
 /** The admin's answer to an illegal move. */

@@ -605,6 +605,7 @@ export function LiveGame(props: {
             win={bar?.eval.win}
             label={bar ? evalLabel(bar.eval) : ''}
             held={bar?.held}
+            depth={bar?.eval.depth}
             whiteAtBottom={bottom === 'w'}
           />
         )}
@@ -646,6 +647,9 @@ export function LiveGame(props: {
         )}
         {!talkingTo && <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />}
         {!talkingTo && showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
+        {!talkingTo && showEval && (view.judging ?? 0) > 1 && (
+          <p className="game-behind">The engine is {view.judging} moves behind.</p>
+        )}
         <div
           className="game-nav"
           role="group"

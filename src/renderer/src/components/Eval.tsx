@@ -1,4 +1,4 @@
-import { evalGraph, graphX } from '@shared/display'
+import { evalGraph, graphX, standing, whyWords } from '@shared/display'
 import type { MoveRecord } from '@shared/types'
 import { evalLabel } from '../lib/format'
 
@@ -9,6 +9,8 @@ export function EvalBar(props: {
   label: string
   /** Whether it is an earlier figure, kept until the engine has looked at this position. */
   held?: boolean
+  /** How many half-moves ahead the engine has looked. */
+  depth?: number
   /** Which side sits at the bottom of the board. */
   whiteAtBottom: boolean
 }): React.JSX.Element {
@@ -20,6 +22,7 @@ export function EvalBar(props: {
       data-flipped={!props.whiteAtBottom || undefined}
       data-unknown={!known || undefined}
       data-held={(known && props.held) || undefined}
+      title={known && props.depth ? `${props.label}, ${props.depth} half-moves deep` : undefined}
       role="img"
       aria-label={
         known && !props.held
@@ -104,14 +107,28 @@ export function Verdict(props: { move: MoveRecord }): React.JSX.Element | null {
     blunder: 'A blunder'
   }
   const differs = e.bestSan && e.bestSan !== props.move.san
+  const side = props.move.color
+  const why = whyWords(e)
+  const lost = Math.round(e.winLoss ?? 0)
   return (
-    <p className="detail-verdict" data-class={e.class}>
-      <strong>{evalLabel(e)}</strong>
-      {e.class && <span> {words[e.class]}.</span>}
-      {e.class && e.class !== 'best' && differs && <span> The engine preferred {e.bestSan}.</span>}
-      {e.winLoss !== undefined && e.winLoss >= 1 && (
-        <span> It gave up {Math.round(e.winLoss)} points of winning chance.</span>
-      )}
-    </p>
+    <div className="detail-verdict" data-class={e.class}>
+      <p>
+        <strong>{evalLabel(e)}</strong>
+        {e.class && <span> {words[e.class]}.</span>}
+        {e.class && e.class !== 'best' && differs && (
+          <span> The engine preferred {e.bestSan}.</span>
+        )}
+        {e.winLoss !== undefined && e.winLoss >= 1 && (
+          <span>
+            {' '}
+            It gave up {lost} point{lost === 1 ? '' : 's'} of winning chance
+            {e.before &&
+              `, from ${standing(e.before.win, side)} (${evalLabel(e.before)}) to ${standing(e.win, side)} (${evalLabel(e)})`}
+            .
+          </span>
+        )}
+      </p>
+      {why && <p className="detail-why">{why}</p>}
+    </div>
   )
 }
