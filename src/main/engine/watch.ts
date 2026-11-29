@@ -101,13 +101,14 @@ export class Watch {
       void this.lookAt(game.id, watched, fen, this.deps.analyst.takeOrder())
     }
     // A move taken back and played again is a new one, and what is known of its position is put
-    // to it at once.
-    for (const move of game.moves) {
-      if (!move.eval && this.deps.analyst.best(move.fenAfter)) {
-        const proper = watched.looked.has(move.fenAfter)
-        this.judgeAround(game.id, watched, move.fenAfter, proper)
-      }
-    }
+    // to it at once. Giving a verdict is a change itself and comes back here, where it finds
+    // nothing more to give.
+    const known = new Set(
+      game.moves
+        .filter((move) => !move.eval && this.deps.analyst.best(move.fenAfter))
+        .map((move) => move.fenAfter)
+    )
+    for (const fen of known) this.judgeAround(game.id, watched, fen, watched.looked.has(fen))
     // A position taken back is no longer waited for.
     if (watched.pending.size) {
       const there = new Set(positions)
