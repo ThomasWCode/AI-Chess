@@ -82,6 +82,10 @@
   font-size: var(--step--1);
 }
 
+.settings-prices {
+  margin-bottom: var(--gap-3);
+}
+
 .settings-prices input {
   width: 100%;
 }
