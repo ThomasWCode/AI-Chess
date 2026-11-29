@@ -152,6 +152,17 @@
   cursor: pointer;
 }
 
+.game-behind {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.detail-why {
+  margin-top: var(--gap-1);
+  font-size: var(--step--1);
+}
+
 .evalgraph-none {
   fill: var(--felt);
 }

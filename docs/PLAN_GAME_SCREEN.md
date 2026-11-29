@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: 1.1.0 and 1.2.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -176,6 +176,8 @@ The two faults that can be put right in the window alone. Making the engine keep
 ---
 
 ## 1.2.0: the engine's view
+
+> **Built.** Where it differs: the looks at a game are in a file of their own, `main/engine/watch.ts`, and the analyst keeps the queue. A standard look gives way to a glance at a new position and starts again after it, and a long look gives way to anything. A draw made from ahead is told before the other reasons, since it ends the game, and says "a game it was ahead in". A piece lost is the reason only when the engine's own choice loses less. "The engine is N moves behind" shows from two up, so it does not flicker at every move. The lines and the position before are kept only for marked moves.
 
 Built on the branch of 1.1.0 while that is in review. It is nearly all in the main process, where 1.1.0 is nearly all in the window.
 

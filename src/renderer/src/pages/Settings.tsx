@@ -128,6 +128,26 @@ export function Settings(): React.JSX.Element {
             </small>
           </span>
         </label>
+        <label className="choice">
+          <span>
+            Keep looking while a move is being thought about, for up to{' '}
+            <input
+              type="number"
+              className="inline-number"
+              min={0}
+              max={600}
+              value={draft.longLookSeconds}
+              aria-label="Seconds the engine keeps looking at the position on the board"
+              onChange={(e) => set({ longLookSeconds: number(e.target.value) })}
+            />{' '}
+            seconds
+            <small>
+              The bar sharpens while there is time. It uses two processor threads for as long as it
+              looks, which matters on battery: 0 switches it off. A series is never looked at this
+              way.
+            </small>
+          </span>
+        </label>
       </fieldset>
 
       <fieldset className="setup-rules">

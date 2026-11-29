@@ -15,6 +15,8 @@ export interface SearchResult extends EngineScore {
   /** The engine's choice, as squares (`e2e4`), or null when there is no legal move. */
   bestMove: string | null
   depth: number
+  /** How the engine expects play to go on, as squares: the line the score belongs to. */
+  line?: string[]
 }
 
 export interface SearchLimit {
@@ -47,6 +49,15 @@ export function parseInfo(line: string): (EngineScore & { depth: number; bound: 
   if (kind === 'cp') return { cp: value, depth, bound }
   if (kind === 'mate') return { mate: value, depth, bound }
   return null
+}
+
+/** Reads the line of play out of one `info` line: the moves after `pv`, which always come last. */
+export function parseLine(line: string): string[] | undefined {
+  const words = line.split(/\s+/)
+  const at = words.indexOf('pv')
+  if (words[0] !== 'info' || at < 0) return undefined
+  const moves = words.slice(at + 1).filter((word) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(word))
+  return moves.length ? moves : undefined
 }
 
 /** Reads `option name UCI_Elo type spin default 1320 min 1320 max 3190`. */
@@ -173,15 +184,19 @@ export class UciEngine {
     return next
   }
 
-  /** Searches a position. A signal that fires makes the engine stop and answer with what it has. */
+  /**
+   * Searches a position. A signal that fires makes the engine stop and answer with what it has.
+   * `onScore` is told each exact score as the search deepens.
+   */
   search(
     fen: string,
     limit: SearchLimit,
     signal?: AbortSignal,
-    history?: SearchHistory
+    history?: SearchHistory,
+    onScore?: (found: Omit<SearchResult, 'bestMove'>) => void
   ): Promise<SearchResult> {
     return this.inTurn(async () => {
-      let latest: EngineScore & { depth: number } = { depth: 0 }
+      let latest: Omit<SearchResult, 'bestMove'> = { depth: 0 }
       let bestMove: string | null = null
       const stop = (): void => {
         try {
@@ -211,7 +226,14 @@ export class UciEngine {
           const info = parseInfo(line)
           // A bound is a guess that a deeper line will sharpen; an exact score replaces it.
           if (info && (!info.bound || latest.depth === 0)) {
-            latest = { cp: info.cp, mate: info.mate, depth: info.depth }
+            const played = parseLine(line)
+            latest = {
+              cp: info.cp,
+              mate: info.mate,
+              depth: info.depth,
+              ...(played ? { line: played } : {})
+            }
+            if (!info.bound) onScore?.(latest)
           }
           return false
         }, budget)

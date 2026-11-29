@@ -68,6 +68,18 @@ const start = (config) =>
   )
 const text = (selector) => page.locator(selector).first().innerText()
 
+/** Starts a game held at its first move until the window is showing it. */
+async function watchFromTheStart(config) {
+  const begun = await start({ ...config, stepMode: true })
+  if (!begun.ok) throw new Error(`the game did not start: ${begun.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+  await page.evaluate(
+    (id) => window.api.gameAction(id, { type: 'set-step-mode', on: false }),
+    begun.value
+  )
+}
+
 /** Ends the game being played, with one of the choices in its menu. */
 async function endGame(choice) {
   await page.getByRole('button', { name: 'End the game…' }).click()
@@ -531,8 +543,12 @@ try {
       await page.waitForSelector('.evalgraph')
       await page.locator('.sheet-move').nth(1).click()
       await page.waitForSelector('.detail-verdict')
-      if (!(await text('.plate-facts')).includes('Accuracy'))
-        throw new Error('no accuracy is shown')
+      // A figure comes from the first glance, and the accuracy from the proper look after it.
+      await page.waitForFunction(
+        () => document.querySelector('.plate-facts')?.textContent.includes('Accuracy'),
+        null,
+        { timeout: 30000 }
+      )
     })
 
     await check('the engine’s view can be hidden', async () => {
@@ -542,6 +558,43 @@ try {
       }
       await page.getByRole('button', { name: 'Engine', exact: true }).click()
       await page.waitForSelector('.evalbar')
+    })
+
+    await page.getByRole('button', { name: 'New game' }).click()
+    await watchFromTheStart({
+      white: { route: 'random' },
+      black: { route: 'random' },
+      maxPlies: 60
+    })
+
+    await check('the bar is never empty in a fast game, and the engine catches up', async () => {
+      await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 60)
+      for (let i = 0; i < 10; i++) {
+        if ((await page.locator('.evalbar[data-unknown]').count()) !== 0) {
+          throw new Error('the bar is empty')
+        }
+        await page.waitForTimeout(50)
+      }
+      await page.waitForFunction(() => !document.querySelector('.game-behind'), null, {
+        timeout: 120000
+      })
+      await page.waitForFunction(
+        () => document.querySelectorAll('.evalgraph .evalgraph-white').length === 1
+      )
+    })
+
+    await page.getByRole('button', { name: 'New game' }).click()
+    await watchFromTheStart({ white: scripted('f3|g4'), black: scripted('e5|Qh4') })
+
+    await check('a move the engine marks down says why', async () => {
+      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 30000 })
+      await page.locator('.sheet-move', { hasText: 'g4' }).click()
+      await page.waitForSelector('.detail-why', { timeout: 30000 })
+      const why = await text('.detail-why')
+      if (why !== 'It allows mate in 1: Qh4#.') throw new Error(`it says "${why}"`)
+      if (!(await text('.detail-verdict')).includes('A blunder')) {
+        throw new Error('it is not called a blunder')
+      }
     })
   } else {
     console.log('skip the engine checks: no engine is installed (npm run engine)')

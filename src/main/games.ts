@@ -27,8 +27,12 @@ export interface GameManagerDeps {
   onFinished?: (game: GameSnapshot, seriesId?: string) => void
   /** Called when a game that is already over costs more: a model was talked to after it. */
   onSpentAfterEnd?: (game: GameSnapshot, seriesId?: string) => void
-  /** Called after every move, for the engine to look at it. */
-  onMove?: (runner: GameRunner, ply: number) => void
+  /** Called with a game as it starts and after every change to it, for the engine to keep up with. */
+  onChange?: (game: GameSnapshot, seriesId?: string) => void
+  /** Called when a game has been deleted. */
+  onRemoved?: (id: string) => void
+  /** How many of a game's positions the engine has still to look at properly. */
+  judging?: (id: string) => number
 }
 
 function fail(error: unknown): { ok: false; error: string } {
@@ -102,15 +106,17 @@ export class GameManager {
         console.error('Could not save the game:', error instanceof Error ? error.message : error)
       }
     }
-    runner.onChange((game) => this.deps.onUpdate(toView(game)))
-    runner.onMove((move, game) => {
-      save(game)
-      this.deps.onMove?.(runner, move.ply)
+    runner.onChange((game) => {
+      this.deps.onChange?.(game, seriesId)
+      // Read again: the engine may have added a verdict at once, and what is sent last must be
+      // the game as it now stands.
+      this.deps.onUpdate(this.toView(runner.snapshot()))
     })
+    runner.onMove((_move, game) => save(game))
     const opening = runner.snapshot()
     save(opening)
     // The moves of an opening are looked at by the engine too, so the graph starts at move one.
-    for (const move of opening.moves) this.deps.onMove?.(runner, move.ply)
+    this.deps.onChange?.(opening, seriesId)
     void runner.run().then((game) => {
       save(game)
       this.deps.onFinished?.(game, seriesId)
@@ -120,6 +126,18 @@ export class GameManager {
 
   runner(id: string): GameRunner | undefined {
     return this.runners.get(id)
+  }
+
+  /** A game with what the window needs, how far behind the engine is included. */
+  private toView(game: GameSnapshot): GameView {
+    const judging = this.deps.judging?.(game.id)
+    return judging ? { ...toView(game), judging } : toView(game)
+  }
+
+  /** Tells the window about a game again, when something beside the game itself has changed. */
+  refresh(id: string): void {
+    const runner = this.runners.get(id)
+    if (runner) this.deps.onUpdate(this.toView(runner.snapshot()))
   }
 
   /** Saves a game again, after the engine has added to it. */
@@ -135,7 +153,7 @@ export class GameManager {
 
   view(id: string): GameView | null {
     const runner = this.runners.get(id)
-    if (runner) return toView(runner.snapshot())
+    if (runner) return this.toView(runner.snapshot())
     const stored = this.deps.store.loadGame(id)
     return stored ? toView(stored.game) : null
   }
@@ -146,7 +164,7 @@ export class GameManager {
       .map((runner) => runner.snapshot())
       .filter((game) => game.status !== 'finished' && game.status !== 'interrupted')
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(toView)
+      .map((game) => this.toView(game))
   }
 
   act(id: string, action: GameAction): Outcome {
@@ -228,6 +246,7 @@ export class GameManager {
     this.runners.delete(id)
     this.series.delete(id)
     this.deps.store.deleteGame(id)
+    this.deps.onRemoved?.(id)
   }
 
   /** Stops every game, for when the app closes. */
