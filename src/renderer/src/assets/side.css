@@ -193,8 +193,9 @@
   user-select: text;
 }
 
-/* On the cards of the other moves the thinking is cut to a couple of lines. */
-.card:not([data-shown]) .card-thinking {
+/* On the cards of the other moves the thinking is cut to a couple of lines. The turn a game was
+   forfeited on is no move that could be chosen, and its card is always whole. */
+.card:not([data-shown], [data-whole]) .card-thinking {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

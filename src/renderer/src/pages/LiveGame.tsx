@@ -151,7 +151,9 @@ export function LiveGame(props: {
 
   const onLine: OnLine = async (sans, from, index) => {
     const fens = await window.api.lineFens(from, sans.slice(0, index + 1))
-    if (fens[index]) setPreview({ ply, san: sans[index], fen: fens[index] })
+    if (!fens[index]) return
+    setPlaying(false)
+    setPreview({ ply, san: sans[index], fen: fens[index] })
   }
 
   const onBoardMove = (made: SquareMove): void => {
@@ -447,6 +449,7 @@ export function LiveGame(props: {
             <button
               aria-pressed={playing}
               onClick={() => {
+                setPreview(null)
                 if (!playing && ply >= latest) setShown(0)
                 setPlaying(!playing)
               }}

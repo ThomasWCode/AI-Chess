@@ -273,7 +273,7 @@ export function ThinkingPanel(props: {
           />
         ))}
         {last && (side === 'both' || last.color === side) && (
-          <article className="card" data-color={last.color}>
+          <article className="card" data-color={last.color} data-whole>
             <header>
               <span className="card-who">
                 {seatTitle(seatOf(last.color).spec)}, on the turn it forfeited
