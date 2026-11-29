@@ -392,6 +392,30 @@ try {
   await page.reload()
   await page.waitForSelector('.game')
 
+  await check('what a model says is shown as it thinks, and goes when it is stopped', async () => {
+    await page.getByRole('tab', { name: 'Thinking' }).click()
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.card-live .card-thinking')?.textContent ===
+        'The centre first, and then the knights.'
+    )
+    // It is still all there for someone who comes to it later.
+    await page.reload()
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.card-live .card-thinking')?.textContent ===
+        'The centre first, and then the knights.'
+    )
+    await page.getByRole('button', { name: 'Stop waiting' }).click()
+    await page.getByRole('button', { name: 'Resume' }).waitFor()
+    if ((await page.locator('.card-live').count()) !== 0) {
+      throw new Error('the thinking of a stopped request is still showing')
+    }
+    await page.getByRole('button', { name: 'Resume' }).click()
+    await page.locator('.card-live').waitFor()
+    await page.getByRole('tab', { name: 'Moves' }).click()
+  })
+
   await check('the game screen fits its window at every size, with its menu open too', async () => {
     for (const [width, height] of [
       [980, 640],
