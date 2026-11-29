@@ -8,14 +8,14 @@ Every Claude session in this repository reads this file: the reviewer GitHub Act
 
 - `README.md`: what the app does, how it is run and tested, and what to know before comparing models. A change in behaviour updates it in the same PR.
 - `docs/PLAN.md`: the plan the app was built from (to 1.0.0), with a note at its head of where the app differs.
-- `docs/PLAN_GAME_SCREEN.md`: the plan for 1.1.0 to 1.7.0. Its _Decisions taken_ are the owner's: something that goes against one is a question for the owner, not a bug to fix. Its _Not planned_ list is settled too. Each release changes its status line and marks its own section.
+- `docs/PLAN_GAME_SCREEN.md`: the plan for 1.1.0 to 1.7.0, all of it built, with a note at the head of each release where the app differs. Its _Decisions taken_ are the owner's: something that goes against one is a question for the owner, not a bug to fix. Its _Not planned_ list is settled too.
 
 ## What matters most here
 
 - **Nothing the engine thinks ever reaches a player.** No evaluation, best move or mark goes into a prompt, a retry or a conversation with a model.
 - **Every seat is told the same words.** What a model is told is in `src/main/core/prompts.ts` and nowhere else. A change to it changes what is being measured, so it is made on purpose, said in the PR, and its test changes with it. Blind means blind: a retry says only that a move is illegal, never why, and nothing else may give the position away.
 - **What counts for ratings is exact.** A game stops counting when an illegal move was let stand, the admin moved, took back or decided the result, the admin spoke into a model's game, a model used a tool, or it came from a PGN file; a game with no result never counts. `isRated` in `src/shared/types.ts` is where this is settled. Nothing that bends a game may leave it counting, and nothing that does not may stop it.
-- **Who a competitor is** comes from one function, `competitorKey`. Everything that groups games by player uses it: ratings, statistics, the index, a series' schedule and standings, the cost history.
+- **Who a competitor is** comes from one function, `competitorKey`, given a seat that says for itself whether it is asked for its reasons. A game's file may be from before seats said so: whatever reads a game (ratings, statistics, the index, a PGN) asks `competitorOf`, which puts that right, and never the key kept in the file. A series' schedule and standings use `competitorKey` on seats put right as they are read.
 - **No game is ever lost or changed by an upgrade.** A game is one JSON file, at version 1, and a PGN beside it; the database is only an index, rebuilt from the files. A new field is optional, so an older file still opens, and an older app ignores it.
 - **Calls to a model cost money or use up a subscription.** None is made without the admin having asked for it, none in a loop, none in a test. A series shows its likely cost and stops at its cap. Every call's cost and tokens are counted to its seat.
 - **Keys are never shown, stored or logged.** They are read in the main process from the user's environment and given only to their own SDK. Request headers are never logged.
@@ -24,7 +24,7 @@ Every Claude session in this repository reads this file: the reviewer GitHub Act
 ## How the code is laid out
 
 - `src/main` holds all game logic and knows nothing of the window; `src/renderer` draws what it is sent and asks for things through `src/preload`, whose calls are all named in `src/shared/ipc.ts`. `src/shared` is types and what can be worked out from a game alone, and imports nothing from either side.
-- `GameRunner` owns a game's position. It tells everyone by a whole snapshot after each change, so anything that changes many times a second does not belong in the snapshot.
+- `GameRunner` owns a game's position. It tells everyone by a whole snapshot after each change, so anything that changes many times a second does not belong in the snapshot: a model's thinking as it comes goes by `ThinkingFeed` instead.
 - A player answers `requestMove` or is cut short by its signal. Anything that waits (a pause, an illegal move, a usage limit, a search) must end when the game does, when a move is taken back, and when the app closes: a promise left waiting is a bug. The way to wake a wait exists before anyone is told of it.
 - One Stockfish process judges for every game. It makes one search at a time, and a search cut short must not leave its answer to be taken for the next position's. A Stockfish seat has a process of its own.
 - A position no game can reach (after an illegal move was let stand) is never given to the engine and must not throw.
@@ -56,7 +56,7 @@ This section is for Claude Code working here; the reviewer can leave it aside.
 
 This section is for the reviewer that `.github/workflows/claude.yml` runs on an `@claude` comment; other sessions can leave it aside.
 
-- **What the PR is.** Most are a release (`X.Y.Z: what it does`, the version raised in `package.json`); the rest are docs or tooling alone. A release builds one section of `docs/PLAN_GAME_SCREEN.md`: check that it does what its section and its description say, and nothing they do not.
+- **What the PR is.** Most are a release (`X.Y.Z: what it does`, the version raised in `package.json`); the rest are docs or tooling alone. Check that it does what its description says, and nothing it does not.
 - **Only its own changes.** PRs are often stacked, each on the one before, with another release's branch as its base. Review this PR's own diff against its own base.
 - **Whole files.** Read every changed file in full, with the code that calls what changed, not only the diff's hunks. A claim the PR makes about existing code is checked against that code.
 - **Look hardest at** the rules under _What matters most here_; a wait that never ends or an answer that arrives after it was cut short; two things happening at once (a move and a take-back, a chat and a turn, a look by the engine and a deleted game); an old game file, stored draft or series read by new code; what a screen does with no engine, no model, a custom position or an illegal move let stand.

@@ -45,6 +45,45 @@ describe('checkSeries', () => {
   })
 })
 
+describe('a series from before each seat said whether it is asked for its reasons', () => {
+  it('has it written on every seat as it is read, and carries on as the same competitors', () => {
+    const games = schedule(series())
+    const old: SeriesState = {
+      id: 'old',
+      config: series({ commentary: true }),
+      createdAt: 1,
+      status: 'paused',
+      games,
+      spentUsd: 0
+    }
+    const started: GameConfig[] = []
+    const manager = new SeriesManager({
+      load: () => [old],
+      save: () => undefined,
+      remove: () => undefined,
+      costHistory: () => new Map(),
+      gameCost: () => undefined,
+      startGame: (config) => {
+        started.push(config)
+        return { ok: true, value: 'game' }
+      },
+      abortGame: () => undefined,
+      onUpdate: () => undefined
+    })
+    const [state] = manager.list()
+    expect(state.config.competitors.map((seat) => seat.commentary)).toEqual([true, true])
+    expect(state.config.commentary).toBe(false)
+    expect(
+      standings(state)
+        .map((row) => row.key)
+        .sort()
+    ).toEqual([a, b].map((seat) => competitorKey({ ...seat, commentary: true })).sort())
+    expect(manager.resume('old')).toEqual({ ok: true })
+    expect(started[0].white.commentary).toBe(true)
+    expect(started[0].commentary).toBe(false)
+  })
+})
+
 describe('schedule', () => {
   it('has each pair swap colours from round to round', () => {
     const games = schedule(series({ gamesPerPairing: 2 }))

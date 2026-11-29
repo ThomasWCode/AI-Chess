@@ -428,6 +428,7 @@ export function LiveGame(props: {
             <span title="What the game has cost so far">
               {money(spent)}
               {game.budgetUsd !== undefined && ` of ${money(game.budgetUsd)}`}
+              {(game.white.costUnknown || game.black.costUnknown) && ', not all of it counted'}
             </span>
           )}
         </p>

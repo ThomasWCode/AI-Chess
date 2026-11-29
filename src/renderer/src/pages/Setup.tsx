@@ -13,6 +13,7 @@ import {
   type SeatSpec
 } from '@shared/types'
 import { OPENINGS, findOpening } from '@shared/openings'
+import { isPaidSeat } from '@shared/series'
 import { useStored } from '../lib/hooks'
 
 const ROUTES: Route[] = [
@@ -360,7 +361,7 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
     window.api.getRouteStatus().then(setStatus)
   }, [])
 
-  const paid = [choices.white, choices.black].some((s) => s.route.endsWith('-api'))
+  const paid = [choices.white, choices.black].some(isPaidSeat)
   // What a model with no price costs cannot be counted towards a spending cap.
   const [unpriced, setUnpriced] = useState<string[]>([])
   const seats = JSON.stringify([choices.white, choices.black])
