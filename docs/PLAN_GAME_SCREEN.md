@@ -29,34 +29,35 @@ Everything in this section was measured on the built 1.0.1 app, driven with its 
 ## What stays as it is
 
 - **Nothing the engine thinks is ever shown to a model.** Every addition below is on the admin's side of the glass.
-- **What counts for ratings is unchanged**, except for the one decision on commentary below.
+- **What counts for ratings is unchanged.** Who counts as one competitor changes in one way: whether it was asked for its reasoning (decision 3).
 - **Game files stay version 1.** Every new field is optional, so a game saved by 1.0.1 opens in 1.6.0 and a game saved by 1.6.0 opens in 1.0.1 with the new parts ignored.
 - **No new dependencies.** Sounds are made in the browser, menus and tabs are plain React.
 - **The look.** The tokens in `tokens.css`, one typeface, the wording of the existing screens. New text follows the words the app already uses: seat, admin, let stand, the engine's view.
 - **Keyboard and screen reader.** Everything new is reachable by keyboard, has a name a screen reader can say, and respects `prefers-reduced-motion`.
 - **Code that is not being changed keeps its order and names.** The one planned exception is splitting `LiveGame.tsx` (see 1.2.0).
 
-## Decisions to take before building
+## Decisions taken
 
-Each has a recommendation. Nothing here blocks 1.1.0 except the first two.
+Taken on 29 Nov 2026, before building.
 
-1. **End-to-end checks in CI.** CI runs formatting, lint, types, unit tests and a build, and never opens the app, which is how both layout faults reached a release. **Recommended:** add the end-to-end run as a second job beside the first, under `xvfb-run`, so the wait for CI stays about the same. The engine checks already skip where no engine is installed.
-2. **The smallest window.** **Recommended:** keep 980 × 640 and make the screen fit it (a board of about 350 px), not raise the minimum.
-3. **Commentary and ratings.** A game where models were asked for a line of reasoning counts for ratings and is pooled with games where they were not, though the setup screen says it changes how a model plays. **Recommended:** make it part of who a competitor is, like the information level, and move the choice from the game to the seat. The alternative is that such games stop counting.
-4. **The engine's arrow when a person is playing.** The engine's view can already be switched on in a game with a human seat. **Recommended:** the best-move arrow is never drawn while a person is to move in a game being played; the bar and graph stay as they are today.
-5. **Sounds.** **Recommended:** on by default only for what needs the admin (an illegal move, a usage limit, the end of the game); move sounds off unless chosen.
-6. **Splitting `LiveGame.tsx`.** It is 730 lines and 1.2.0 would take it past 1100. **Recommended:** move its components to files of their own, unchanged, in the first commit of 1.2.0, so the move and the changes can be read apart.
+1. **End-to-end checks run in CI.** CI runs formatting, lint, types, unit tests and a build, and never opens the app, which is how both layout faults reached a release. The end-to-end run becomes a second job beside the first, under `xvfb-run`, so the wait for CI stays about the same (1.1.0, section 10).
+2. **The smallest window stays 980 × 640,** and the screen is made to fit it (a board of about 350 px).
+3. **Being asked for a line of reasoning is part of who a competitor is,** like the information level, and the choice moves from the game to the seat. Until now such a game counted for ratings and was pooled with games where no reason was asked for, though the setup screen says it changes how a model plays (1.3.0, section 5).
+4. **The engine's best-move arrow is never drawn while a person is to move** in a game being played. The bar and graph stay as they are today.
+5. **Sounds are off unless switched on.** Settings offers two ways of switching them on: only for what needs the admin (an illegal move, a usage limit, the end of the game), or for everything (1.3.0, section 1).
+6. **`LiveGame.tsx` is split.** It is 730 lines and 1.2.0 would take it past 1100. Its components move to files of their own, unchanged, in the first commit of 1.2.0, so the move and the changes can be read apart.
+7. **The engine's bar keeps up with a fast game and sharpens during a slow one.** A new position gets a look of 50 ms at once, and the engine then keeps looking at it for as long as the next move takes (1.1.0, section 3).
 
 ## The releases
 
-| Version | What it does                                                                     | Size                   |
-| ------- | -------------------------------------------------------------------------------- | ---------------------- |
-| 1.1.0   | Fixes: the screen fits its window, the engine's view stops misleading, the words | one pull request       |
-| 1.2.0   | Watching: the model's words at the centre, the whole conversation, the board     | one, on the large side |
-| 1.3.0   | Leaving it to run: being told, changing the rules mid-game, pace, the result     | one, on the large side |
-| 1.4.0   | Thinking shown as it arrives                                                     | one, with probes first |
-| 1.5.0   | What a blind model believes the board is                                         | one                    |
-| 1.6.0   | A spending cap for a single game                                                 | one, small             |
+| Version | What it does                                                                 | Size                   |
+| ------- | ---------------------------------------------------------------------------- | ---------------------- |
+| 1.1.0   | Fixes: the screen fits its window, the engine's view keeps pace, the words   | one, on the large side |
+| 1.2.0   | Watching: the model's words at the centre, the whole conversation, the board | one, on the large side |
+| 1.3.0   | Leaving it to run: being told, changing the rules mid-game, pace, the result | one, on the large side |
+| 1.4.0   | Thinking shown as it arrives                                                 | one, with probes first |
+| 1.5.0   | What a blind model believes the board is                                     | one                    |
+| 1.6.0   | A spending cap for a single game                                             | one, small             |
 
 Each release is a branch `vX.Y.Z`, the version raised in `package.json`, the README brought up to date in the same pull request, and the pull request titled `X.Y.Z: what it does`.
 
@@ -88,14 +89,57 @@ Each release is a branch `vX.Y.Z`, the version raised in `package.json`, the REA
 - The board library's base stylesheet carries layout only; the colours for a square a piece can move to are in its theme file, which the app does not load because it draws its own board. `game.css` styles `last-move`, `selected` and `check`, and gets `move-dest` (a dot), `move-dest.oc` (a ring round a piece that can be taken) and the hover state to go with them.
 - **Check:** in the end-to-end game with a human seat, after picking up the e2 pawn, the squares it can go to have a background that is not `none`.
 
-### 3. The engine's view stops misleading
+### 3. The engine's view keeps pace, and sharpens while there is time
 
-**Files:** `shared/types.ts`, `main/games.ts`, `main/index.ts`, `components/Eval.tsx`, `pages/LiveGame.tsx`, a new `shared/display.ts` with tests in `shared/shared.test.ts`.
+**Files:** `main/engine/uci.ts`, `main/engine/analyst.ts`, `main/engine/engine.test.ts`, `main/index.ts`, `main/games.ts`, `shared/settings.ts`, `pages/Settings.tsx`, `shared/types.ts`, `components/Eval.tsx`, `pages/LiveGame.tsx`, a new `shared/display.ts` with tests in `shared/shared.test.ts`.
 
-- **The app knows how far behind the engine is.** `GameView` gains `judging?: number`, the count of moves handed to the engine and not yet answered. It is kept in `index.ts` where the moves are handed over, and a change to it is sent to the window.
-- **The bar holds its last value.** While the move on show is waiting to be judged, the bar keeps the last figure the engine gave, dimmed, in place of going grey at 50%. It still shows nothing where the engine will never have a view: before the first judged move of a game from a custom position, and after an illegal move was let stand.
-- **The graph ends where the engine has got to.** The filled shape closes under the last judged move, not at the far corner, and the stretch not yet judged is left plain. Under it, while `judging` is above zero: "The engine is N moves behind."
+Today every position gets one look of one length (400 ms unless changed), in the order the moves were played. Two fast players leave it behind, and a model that thinks for a minute gets a bar no better founded than one that answered at once.
+
+**Three looks at a position, each replacing the one before:**
+
+| Look     | How long                                           | Which positions                                                             |
+| -------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| Quick    | 50 ms                                              | every new position, at once, the newest first                               |
+| Standard | the time set in Settings (400 ms)                  | every position, as soon as the engine is free                               |
+| Long     | until the next move, up to a cap (15 s by default) | the position on the board of a game being played; not the games of a series |
+
+- **The bar moves as each look lands.** During the long look it moves again each time the engine reports a deeper, exact score, at most four times a second. Its tooltip says how deep the engine has looked.
+- **A move stops the long look at once.** What it had found is kept, and the new position gets its quick look before anything else.
+- **In a fast game the newest position comes first.** Older ones are caught up afterwards, the end of the game included, so the bar shows the board and never trails it.
+- **Every position still gets at least the standard look,** so a stored verdict never rests on less than it does today.
+- **A move's verdict is worked out again when a better look arrives** at the position before it or after it. Its mark (`?!`, `?`, `??`) and its accuracy are shown only once both have had the standard look, so a mark does not appear on a 50 ms guess and vanish.
+- **One engine, one search at a time:** quick before standard before long. A long look never holds up a quick one.
+- **The game's file is written when a look ends,** not at each deepening.
+
+**How it is built.**
+
+- `UciEngine.search` gains a way to report each score as the search deepens. The long look is a search with the cap as its time, cut short by the signal it already takes.
+- The analyst remembers the best look it has had at each position, where it now remembers one answer per length of look, and keeps the queue described above.
+- **The app knows how far behind the engine is.** `GameView` gains `judging?: number`, the count of positions still waiting for their standard look.
+- **Settings** gains "Keep looking while a move is being thought about, for up to [15] seconds", with 0 to switch the long look off.
+
+**What is left of the old faults.**
+
+- **The bar holds its last value,** dimmed, for the moment before a quick look lands, in place of going grey at 50%. It still shows nothing where the engine will never have a view: before the first judged move of a game from a custom position, and after an illegal move was let stand.
+- **The graph ends where the engine has got to.** The filled shape closes under the last judged move, not at the far corner. Under it, while `judging` is above zero: "The engine is N moves behind."
 - The points of the graph are worked out by a function in `shared/display.ts` so they can be tested: no judged moves, a gap at the start, a gap at the end, one move.
+
+**What it costs.**
+
+- **The engine works through most of a slow game,** where it now works for 0.4 s a move: two processor threads, which matters on battery. The cap and the switch are for that.
+- **A Stockfish seat has a process of its own** and is slowed only if the computer runs short of cores.
+- **Positions a player thought long over get a longer look than ones answered at once,** so the accuracy figures of slow and fast players rest on slightly different depths. The standard look is the floor for both, and "Analyse again" still gives every move the same longer look.
+
+**Checks.** With a stand-in for the engine:
+
+- the newest position is looked at first;
+- a long look is stopped by a move and what it found is kept;
+- the standard look catches up afterwards;
+- a verdict is worked out again when a deeper look lands;
+- no mark is given before the standard look;
+- a look that failed is asked for again.
+
+With Stockfish, where it is installed: a search reports scores of rising depth.
 
 ### 4. Words that fit who is playing
 
@@ -145,9 +189,25 @@ Each release is a branch `vX.Y.Z`, the version raised in `package.json`, the REA
 - **An illegal answer keeps its thinking.** `Attempt` and `PendingIllegal` gain `reasoningSummary?`. Today the reply text is kept and the summary of the thinking behind it is dropped, which is the thinking most worth reading. It is shown under the illegal move while it waits for a decision and with the move afterwards.
 - **Thinking tokens are shown** beside the tokens in and out wherever a route reports them. On the Claude CLI they are the only sign of how hard a model thought.
 
+### 9. Versions and docs
+
+- `package.json` to 1.1.0. The README gains the keys and the engine's three looks.
+
+### 10. End-to-end checks in CI
+
+**Files:** `.github/workflows/ci.yml`.
+
+- A second job, `e2e`, beside `build`: the same checkout, Node and `npm ci`, then `npm run engine` and `xvfb-run -a npm run e2e`.
+- **The engine is downloaded there too** (the setup script knows the Linux build), so the engine's checks run in CI and are not skipped. If the download fails the checks skip, as they do on a computer without it.
+- **When a check fails,** the pictures of each step are kept with the run (`npm run e2e -- shots`).
+- **Risks.**
+  - The app's sandbox may refuse to start on the runner. If so it is switched off for that job alone.
+  - A check that proves unsteady on the runner is fixed, not run again until it passes.
+
 ### Check on the real app before merging 1.1.0
 
 - One short game per kind of seat that is to hand, at the default window size and at the smallest.
+- Two fast players: the bar follows the board. One slow model: the bar settles while it thinks.
 - A game with a person in a seat: dots, "Your move".
 - An illegal move: the panel, the menu, the keys.
 
@@ -251,11 +311,11 @@ What a model was sent each turn is already kept in the game's file, and never sh
 
 A game needs the admin when a model's illegal move waits for a decision, when a usage limit is hit, and when it ends.
 
-- **When the window is not in front:** the taskbar button flashes until the window is looked at, the window's title says what is wanted ("AI Chess: an illegal move is waiting"), and a notice is shown.
+- **When the window is not in front:** the taskbar button flashes until the window is looked at, and the window's title says what is wanted ("AI Chess: an illegal move is waiting"). Both are silent and always on. A notice from the system is shown as well, when notices are switched on.
 - **In the app:** "Game on" in the rail becomes "Needs you", in the colour used for what needs the arbiter.
 - **A series shows its progress** on the taskbar button (games played out of the total).
 - **Sounds,** made in the browser, with no sound files: a tick for a move, a different one for a capture and for check, a chime for "needs you" and for the end. Never more than a few a second, so two fast players do not rattle.
-- **Settings** gains "Sounds" (off, only what needs me, everything) and "Notices" (off, on). Decision 5 sets the defaults.
+- **Settings** gains "Sounds" (off, only what needs me, everything) and "Notices" (off, on). Both start off (decision 5).
 - What decides whether a change in a game needs the admin is a function of the game before and after, in `main/attention.ts`, so it can be tested without a window.
 
 ### 2. Changing the rule for illegal moves mid-game
@@ -286,8 +346,6 @@ A game needs the admin when a model's illegal move waits for a decision, when a 
 
 **Files:** `shared/types.ts`, `shared/stats.ts`, `main/games.ts`, `main/store/store.ts`, `main/players/factory.ts`, `pages/Setup.tsx`, `pages/Series.tsx`, tests beside each.
 
-If the recommendation is taken:
-
 - `SeatSpec` gains `commentary?`, and the choice moves into each seat's picker.
 - A competitor's key gains a last part only when it is on, so every existing key is unchanged. Its label gains "with reasons".
 - **Games already played with it on are re-keyed** from the game's own `commentary` setting when figures are worked out, and the index is rebuilt once (its schema version goes up), so old and new games agree.
@@ -301,7 +359,7 @@ If the recommendation is taken:
 
 ### Check on the real app before merging 1.3.0
 
-- An illegal move with the window minimised: the flash, the title, the notice, the chime.
+- An illegal move with the window minimised: the flash and the title with everything off; the notice and the chime once switched on.
 - A rule changed mid-game, then left alone to a forfeit.
 - A finished rated game: the card's rating figures against the Rankings screen.
 
@@ -372,22 +430,22 @@ A series has a cap. A single game at a high effort on a large model has none.
 
 - **Piece sets, board colours, a switch for light and dark.** The app follows the system, and none of it helps anyone watch a model.
 - **Premoves.**
-- **Several lines from the engine, or an engine that never stops looking.** It would take the processor from a Stockfish seat for little gain.
+- **Several lines from the engine, or a long look with no cap.** It would take the processor from a Stockfish seat for little gain.
 - **Several boards on one screen.** A series plays one game at a time.
 - **Streaming on the Claude CLI.** It would show one line, the move.
 - **Asking a blind model for the board by itself every few moves.** A loop of paid calls.
 
 ## Tests
 
-- **Unit tests** for everything worked out from a game alone: the graph's points, what has been taken, the comparison of two positions, what needs the admin, the rating before and after a game, the key of a competitor with commentary on. They live in `src/shared` and `src/main`, which is where the test run looks.
-- **End-to-end checks** added with each release:
-  - 1.1.0: the four window sizes, the dots, the menu, the keys.
+- **Unit tests** for everything worked out from a game alone: the graph's points, what has been taken, the comparison of two positions, what needs the admin, the rating before and after a game, the key of a competitor with commentary on. And for the order of the engine's looks, with a stand-in for the engine. They live in `src/shared` and `src/main`, which is where the test run looks.
+- **End-to-end checks** added with each release, and run in CI from 1.1.0:
+  - 1.1.0: the four window sizes, the dots, the menu, the keys, a bar that is never empty during a fast game.
   - 1.2.0: the tabs, a card for each move, the whole conversation.
   - 1.3.0: the rule changed mid-game, the result card.
   - 1.4.0: text arriving before a move.
   - 1.5.0: a scripted answer with a wrong square.
   - 1.6.0: a game that stops at its cap.
-- **Real models** are called only for the probes in 1.4.0 and one short game per route before a release that changes what a model is sent or how its reply is read: 1.3.0 if commentary moves to the seat, and 1.4.0.
+- **Real models** are called only for the probes in 1.4.0 and one short game per route before a release that changes what a model is sent or how its reply is read: 1.3.0 (commentary moves to the seat) and 1.4.0.
 
 ```
 npm run format:check
@@ -401,16 +459,16 @@ npm run e2e
 
 The times are clock time for a pull request with its review rounds, from what the first seven took (most of them 20 to 35 minutes).
 
-| #   | Release | Estimate          | Depends on                           |
-| --- | ------- | ----------------- | ------------------------------------ |
-| 1   | 1.1.0   | 35 min            | decisions 1 and 2                    |
-| 2   | 1.2.0   | 45 min            | 1.1.0; decisions 4 and 6             |
-| 3   | 1.3.0   | 45 min            | 1.2.0; decisions 3 and 5             |
-| 4   | 1.4.0   | 50 min            | 1.2.0 (the Thinking tab); the probes |
-| 5   | 1.5.0   | 30 min            | 1.2.0                                |
-| 6   | 1.6.0   | 25 min            | 1.1.0                                |
-|     | **All** | **about 4 hours** |                                      |
+| #   | Release | Estimate                     | Depends on                           |
+| --- | ------- | ---------------------------- | ------------------------------------ |
+| 1   | 1.1.0   | 55 min                       | nothing                              |
+| 2   | 1.2.0   | 45 min                       | 1.1.0                                |
+| 3   | 1.3.0   | 45 min                       | 1.2.0                                |
+| 4   | 1.4.0   | 50 min                       | 1.2.0 (the Thinking tab); the probes |
+| 5   | 1.5.0   | 30 min                       | 1.2.0                                |
+| 6   | 1.6.0   | 25 min                       | 1.1.0                                |
+|     | **All** | **about 4 hours 15 minutes** |                                      |
 
-- **1.1.0 goes first and alone:** it is what is broken, and everything after is laid out on top of it.
+- **1.1.0 goes first and alone:** it is what is broken, and everything after is laid out on top of it. It grew by about 20 minutes with the engine's three looks and the CI job.
 - **1.5.0 and 1.6.0 do not depend on each other or on 1.3.0 and 1.4.0,** so they can be built while those are in review.
 - **The estimate most likely to be wrong is 1.4.0,** which rests on how four outside programs behave.
