@@ -8,7 +8,7 @@ export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0
 /** How much of the position a model is given each turn. */
 export type InfoLevel = 'blind' | 'moves' | 'board' | 'board+legal'
 
-export const INFO_LEVELS: { id: InfoLevel; name: string; about: string }[] = [
+export const INFO_LEVELS: { id: InfoLevel; name: string; short?: string; about: string }[] = [
   {
     id: 'blind',
     name: 'Blind',
@@ -19,6 +19,7 @@ export const INFO_LEVELS: { id: InfoLevel; name: string; about: string }[] = [
   {
     id: 'board+legal',
     name: 'Board and legal moves',
+    short: 'Board + legal',
     about: 'Given the position, the moves and the list of legal moves.'
   }
 ]
@@ -113,6 +114,13 @@ export function seatTitle(seat: SeatSpec): string {
 export function seatLevel(seat: SeatSpec): string {
   if (!isLlmRoute(seat.route)) return ''
   return INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.name
+}
+
+/** The same in as few words as a label has room for. */
+export function seatLevelShort(seat: SeatSpec): string {
+  if (!isLlmRoute(seat.route)) return ''
+  const level = INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!
+  return level.short ?? level.name
 }
 
 /** How a model seat is reached and how hard it thinks: `Anthropic API, low effort`. Empty for other seats. */

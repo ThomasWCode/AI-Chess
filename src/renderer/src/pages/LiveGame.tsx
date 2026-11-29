@@ -6,6 +6,7 @@ import {
   gameAccuracy,
   seatDetail,
   seatLevel,
+  seatLevelShort,
   seatRoute,
   seatTitle,
   moveNumberOf,
@@ -69,15 +70,13 @@ function SeatPlate(props: {
   const won = (game.result === '1-0' && color === 'w') || (game.result === '0-1' && color === 'b')
   const person = seat.spec.route === 'human'
   const doing =
-    toMove && person
-      ? turnWords(game, color) === 'Your move'
-        ? ', your move'
-        : ', to move'
-      : thinking
-        ? ', thinking'
-        : toMove
-          ? ', to move'
-          : ''
+    thinking && !person
+      ? ', thinking'
+      : toMove
+        ? turnWords(game, color) === 'Your move'
+          ? ', your move'
+          : ', to move'
+        : ''
 
   const facts: { name: string; value: string; bad?: boolean }[] = []
   if (cost) facts.push({ name: 'Cost', value: cost })
@@ -108,7 +107,11 @@ function SeatPlate(props: {
         <div className="plate-who">
           <h2 title={seat.label}>
             <span className="plate-name">{seatTitle(seat.spec)}</span>
-            {seatLevel(seat.spec) && <span className="plate-level">{seatLevel(seat.spec)}</span>}
+            {seatLevel(seat.spec) && (
+              <span className="plate-level" title={seatLevel(seat.spec)}>
+                {seatLevelShort(seat.spec)}
+              </span>
+            )}
           </h2>
           <p>
             {colorName(color)}

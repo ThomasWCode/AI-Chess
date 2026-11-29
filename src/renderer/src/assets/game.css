@@ -6,7 +6,7 @@
 }
 
 .game {
-  --side-min: 320px;
+  --side-min: clamp(320px, 29vw, 360px);
   /* The board is as big as the window allows, leaving room for the status line above and the
      controls below, and for the side column beside it. */
   /* 34px is the engine's bar and the gap beside it. */
@@ -253,8 +253,8 @@
 /* How much of the position the model is given: the thing being compared. */
 .plate-level {
   flex: none;
-  max-width: 60%;
   padding: 0 6px;
+  white-space: nowrap;
   border: 1px solid var(--rule);
   border-radius: var(--corner);
   color: var(--ink-soft);
@@ -269,32 +269,6 @@
 
 .plate-who .plate-setup {
   color: var(--ink-soft);
-}
-
-/* In a short window a plate is one line. The rest of it is in its tooltip. */
-@container side (max-height: 460px) {
-  .plate {
-    padding: var(--gap-1) var(--gap-3);
-  }
-
-  .plate-who {
-    display: flex;
-    align-items: baseline;
-    gap: var(--gap-2);
-  }
-
-  .plate-who h2 {
-    min-width: 0;
-  }
-
-  .plate-who p {
-    flex: none;
-  }
-
-  .plate-who .plate-setup,
-  .plate-facts {
-    display: none;
-  }
 }
 
 .plate-clock {
@@ -327,6 +301,41 @@
 .plate-facts dd[data-bad] {
   color: var(--flag);
   font-weight: 650;
+}
+
+/* In a short window a plate is one line. The rest of it is in its tooltip. */
+@container side (max-height: 460px) {
+  .plate {
+    padding: 2px var(--gap-3);
+  }
+
+  .plate-who {
+    display: flex;
+    align-items: baseline;
+    gap: var(--gap-2);
+  }
+
+  .plate-who h2 {
+    min-width: 0;
+  }
+
+  .plate-who p {
+    flex: none;
+  }
+
+  .plate-level,
+  .plate-who .plate-setup,
+  .plate-facts {
+    display: none;
+  }
+
+  .plate-talk {
+    padding: 2px 8px;
+  }
+
+  .plate-clock {
+    font-size: var(--step-1);
+  }
 }
 
 /* ---- the moves ---- */
@@ -463,6 +472,12 @@
   align-items: center;
   gap: var(--gap-2);
   margin-top: var(--gap-3);
+}
+
+.illegal-choices button,
+.illegal-hand button {
+  padding: 5px 10px;
+  font-size: var(--step--1);
 }
 
 .illegal-hand p {

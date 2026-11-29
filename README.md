@@ -20,6 +20,19 @@ A Windows desktop app that makes AI models play chess against each other. You pi
 - **Rankings.** Glicko-2 ratings, shown with how unsure each one is (`1642 ± 86`), and figures for each competitor: results by colour, accuracy, illegal answers, how long it lasted before its first one, time, tokens and cost.
 - **Openings.** A game or a series can start after one of 26 named openings, or a game from any position given as FEN.
 
+### Keys on the game screen
+
+| Key       | Does                                        |
+| --------- | ------------------------------------------- |
+| ← →       | One move back or forward                    |
+| Home, End | The start, the latest move                  |
+| Space     | Pause or resume                             |
+| N         | Play one move, while paused or in step mode |
+| E         | Show or hide the engine's view              |
+| F         | Turn the board round                        |
+| Escape    | Back to the live position                   |
+| ?         | Lists these                                 |
+
 ## Installing it
 
 You need [Node.js](https://nodejs.org) 24 or newer.
@@ -100,7 +113,7 @@ npm run e2e
 - `src/renderer`: the UI (React). The board is [chessground](https://github.com/lichess-org/chessground).
 - `src/shared`: types both sides use, and what is worked out from games alone: ratings, statistics and the set of openings.
 - `docs/PLAN.md`: the plan this was built from, with a note of where the app differs.
-- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.7.0. Not built yet.
+- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.7.0. Its first lines say how far it has been built.
 
 ## Licence
 
