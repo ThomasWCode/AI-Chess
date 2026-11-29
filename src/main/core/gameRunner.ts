@@ -348,13 +348,14 @@ export class GameRunner {
 
   /**
    * Asks a player for a move, waiting out any usage limit. Returns null when the request was
-   * cut short by the admin; `this.interruption` says why.
+   * cut short by the admin; `this.interruption` says why. Returns 'again' when the spending cap
+   * was reached while a limit was waited out: it has to be met before another request.
    */
   private async ask(
     player: Player,
     color: Color,
     retry?: RetryFacts
-  ): Promise<PlayerAnswer | null> {
+  ): Promise<PlayerAnswer | null | 'again'> {
     const controller = new AbortController()
     this.current = controller
     this.interruption = null
@@ -392,6 +393,7 @@ export class GameRunner {
             return null
           }
           this.resumesAt = undefined
+          if (this.atCap) return 'again'
           this.thinking = { color, since: this.now() }
           this.set('running')
         }
@@ -466,6 +468,7 @@ export class GameRunner {
       // While it waited the admin may have ended the game, moved for a side or taken one back.
       if (this.over || this.fen !== fen) return
       const answer = await this.ask(player, color, retry)
+      if (answer === 'again') continue
 
       if (!answer) {
         const why = this.interruption

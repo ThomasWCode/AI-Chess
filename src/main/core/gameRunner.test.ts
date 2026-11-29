@@ -420,6 +420,27 @@ describe('a spending cap', () => {
     runner.abort()
   })
 
+  it('is met again after a usage limit has been waited out', async () => {
+    let over: () => void = () => undefined
+    const { runner, white } = game(
+      [new RateLimitError('limit reached'), 'e4'],
+      [],
+      { budgetUsd: 0.01, maxPlies: 1 },
+      { sleep: () => new Promise((resolve) => (over = resolve)) }
+    )
+    const seat = white as unknown as { chat: () => Promise<{ text: string; costUsd: number }> }
+    seat.chat = async () => ({ text: 'Because.', costUsd: 0.02 })
+    void runner.run()
+    await until(runner, (s) => s.status === 'waiting-for-limit')
+    await runner.chat('w', 'Why?', 'side')
+    over()
+    await until(runner, (s) => s.capped === true)
+    expect(white.turns).toHaveLength(1)
+    runner.setBudget(1)
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0].san).toBe('e4')
+  })
+
   it('lets the admin move, take back and end the game while it waits', async () => {
     const { runner, black } = game(['e4'], ['e5'], { budgetUsd: 0.002 })
     const running = runner.run()

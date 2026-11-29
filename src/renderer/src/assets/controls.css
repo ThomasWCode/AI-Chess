@@ -114,6 +114,10 @@ legend {
   padding: var(--gap-1) 0;
 }
 
+.choice > input {
+  flex: none;
+}
+
 .choice small {
   display: block;
 }
