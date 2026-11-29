@@ -40,13 +40,14 @@ Everything in this section was measured on the built 1.0.1 app, driven with its 
 
 Taken on 29 Nov 2026, before building.
 
-1. **End-to-end checks run in CI.** CI runs formatting, lint, types, unit tests and a build, and never opens the app, which is how both layout faults reached a release. The end-to-end run becomes a second job beside the first, under `xvfb-run`, so the wait for CI stays about the same (1.1.0, section 10).
+1. **End-to-end checks run in CI.** CI runs formatting, lint, types, unit tests and a build, and never opens the app, which is how both layout faults reached a release. The end-to-end run becomes a second job beside the first, under `xvfb-run`, so the wait for CI stays about the same (1.1.0, section 11).
 2. **The smallest window stays 980 × 640,** and the screen is made to fit it (a board of about 350 px).
 3. **Being asked for a line of reasoning is part of who a competitor is,** like the information level, and the choice moves from the game to the seat. Until now such a game counted for ratings and was pooled with games where no reason was asked for, though the setup screen says it changes how a model plays (1.3.0, section 5).
 4. **The engine's best-move arrow is never drawn while a person is to move** in a game being played. The bar and graph stay as they are today.
 5. **Sounds are off unless switched on.** Settings offers two ways of switching them on: only for what needs the admin (an illegal move, a usage limit, the end of the game), or for everything (1.3.0, section 1).
 6. **`LiveGame.tsx` is split.** It is 730 lines and 1.2.0 would take it past 1100. Its components move to files of their own, unchanged, in the first commit of 1.2.0, so the move and the changes can be read apart.
-7. **The engine's bar keeps up with a fast game and sharpens during a slow one.** A new position gets a look of 50 ms at once, and the engine then keeps looking at it for as long as the next move takes (1.1.0, section 3).
+7. **A move the engine marks down comes with its reason,** taken from the engine's own line of play and from counting the pieces along it. Where that shows no reason, the app says so and shows the line: it never makes one up (1.1.0, section 4).
+8. **The engine's bar keeps up with a fast game and sharpens during a slow one.** A new position gets a look of 50 ms at once, and the engine then keeps looking at it for as long as the next move takes (1.1.0, section 3).
 
 ## The releases
 
@@ -141,7 +142,48 @@ Today every position gets one look of one length (400 ms unless changed), in the
 
 With Stockfish, where it is installed: a search reports scores of rising depth.
 
-### 4. Words that fit who is playing
+### 4. Why a move was marked down
+
+**Files:** `main/engine/uci.ts`, `main/engine/protocol.test.ts`, `main/engine/analyst.ts`, new `main/engine/reason.ts` with tests, `shared/types.ts`, `components/Eval.tsx`, `lib/format.ts`.
+
+Today a marked move says how much it gave up and which move the engine preferred ("A blunder. The engine preferred Ne5. It gave up 37 points of winning chance."). It never says why. The engine does know: with every score it prints the line of play it expects, and the app reads the score and throws the line away.
+
+**Every inaccuracy, mistake and blunder gets a reason,** made from two lines the engine gives and from counting the pieces along them, and from nothing else:
+
+- **the answer:** the engine's line after the move that was played;
+- **the better way:** the engine's own choice in place of the move, and how it expected play to go on.
+
+| What the lines show                                                       | What the move is told                                                                              |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The answer ends in mate                                                   | "It allows mate in 3: Qh5+ Ke7 Qf7#."                                                              |
+| The better way was mate, and the move played is not                       | "It missed mate in 2: Qxf7+ Kd8 Qf8#."                                                             |
+| The answer takes the piece that moved, and it is not won back             | "The knight it moved to e5 can be taken for nothing: dxe5."                                        |
+| The answer takes another piece, and it is not won back                    | "It leaves the bishop on c4 to be taken: Qa4+ Nc6 Qxc4."                                           |
+| The answer wins material by force some other way                          | "It loses a rook for a bishop in four moves: …"                                                    |
+| The better way won material, and the move played does not                 | "It missed winning a rook: Nxf7 Kxf7 Qxd8."                                                        |
+| The game was drawn by the move (stalemate, a third repetition) from ahead | "It draws a won game by repeating the position."                                                   |
+| None of these                                                             | "No material is lost in the engine's line: Nd5 c6 Nb6 Rb8 Nxc8. It is the position that is worse." |
+
+- **Always beside it, how far the game swung:** "from winning (+6.7) to level (0.0)".
+- **The last row is not a failure, and is never dressed up.** When pieces are not lost within the line, the app says so and shows the line and the figures. It does not make up a reason such as a weak king: that would take a model to write, and this app exists to show how wrong a model can be about a board.
+- **Material is counted where no capture is still in the air,** so the first half of an exchange is not told as a lost piece.
+- **A reason needs the standard look at both positions,** like the mark itself, and is worked out again when a longer look changes the line.
+
+**How it is built.**
+
+- `parseInfo` reads the line of play (`pv`) as well as the score, and a search hands back the line belonging to the score it kept.
+- `MoveEval` gains `line?` and `bestLine?` (each up to eight moves, in standard notation) and `why?`, which names the kind of reason and the piece, square or number of moves in it. The words are put together in the window from that, so they can change without judging a game again.
+- `main/engine/reason.ts` holds the rules in the table as one function of the two positions and the two lines, with a test for each row and for an exchange that ends level.
+
+**Where it is shown.**
+
+- Now: with the move's verdict.
+- 1.2.0: on the Moves tab's line about the move on show and on its card in the Thinking tab, with the answer playable on the board (1.2.0, section 5).
+- 1.3.0: in the result card, as a list of each side's marked moves.
+
+**A game judged before 1.1.0 has no lines kept.** Its marked moves say what they say today until "Analyse again" is used on it.
+
+### 5. Words that fit who is playing
 
 **Files:** `pages/LiveGame.tsx`, `lib/format.ts`.
 
@@ -149,14 +191,14 @@ With Stockfish, where it is installed: a search reports scores of rising depth.
 - "Illegal answers" is shown only for a model.
 - The empty box under the side column says "Choose a move to see it" when no model is playing.
 
-### 5. Following the move on show
+### 6. Following the move on show
 
 **Files:** `pages/LiveGame.tsx`, `assets/game.css`.
 
 - **The sheet scrolls to the move on show**, not only to the newest: stepping back through a long game with the arrow keys keeps the highlighted move in view.
 - **A way back to the live position.** While an earlier move is on show in a game still being played, a bar above the sheet says "Looking at move 12. 3 newer." with a button "Back to the live position". The style for it (`.game-back-live`) is already in `game.css` and was never used.
 
-### 6. Knowing when a game stops counting
+### 7. Knowing when a game stops counting
 
 **Files:** `pages/LiveGame.tsx`, `lib/format.ts`.
 
@@ -164,7 +206,7 @@ With Stockfish, where it is installed: a search reports scores of rising depth.
 - Each action that sets one says so in its tooltip: "Move for…", "Take back", the results in the end-game menu, "Play it anyway", "Move it by hand", and "In the game" in the conversation.
 - **"Take back" is disabled, with the reason,** when a seat plays blind or the last move is from the opening. Today it is offered and then refused.
 
-### 7. Keys
+### 8. Keys
 
 **Files:** `pages/LiveGame.tsx`, `README.md`.
 
@@ -182,18 +224,18 @@ With Stockfish, where it is installed: a search reports scores of rising depth.
 - No key acts while something is being typed, and Space is left alone when a button has the focus.
 - Each key is named in its button's tooltip.
 
-### 8. Nothing a model says is thrown away
+### 9. Nothing a model says is thrown away
 
 **Files:** `shared/types.ts`, `main/core/gameRunner.ts`, `main/core/gameRunner.test.ts`, `pages/LiveGame.tsx`.
 
 - **An illegal answer keeps its thinking.** `Attempt` and `PendingIllegal` gain `reasoningSummary?`. Today the reply text is kept and the summary of the thinking behind it is dropped, which is the thinking most worth reading. It is shown under the illegal move while it waits for a decision and with the move afterwards.
 - **Thinking tokens are shown** beside the tokens in and out wherever a route reports them. On the Claude CLI they are the only sign of how hard a model thought.
 
-### 9. Versions and docs
+### 10. Versions and docs
 
-- `package.json` to 1.1.0. The README gains the keys and the engine's three looks.
+- `package.json` to 1.1.0. The README gains the keys, the engine's three looks, and what a reason for a marked move is and is not.
 
-### 10. End-to-end checks in CI
+### 11. End-to-end checks in CI
 
 **Files:** `.github/workflows/ci.yml`.
 
@@ -285,6 +327,7 @@ What a model was sent each turn is already kept in the game's file, and never sh
   - `MoveEval` gains `nextBest?`, the engine's choice in the position after the move, which the analyst already has in hand and does not keep. A game judged by an older version falls back to the next move's `bestMove`.
   - Never drawn while a person is to move in a game being played (decision 4).
 - **What has been taken, and who is ahead**, on each plate: the pieces each side has lost and the difference in points (`+3`). Worked out from the position against the game's starting position, in `shared/display.ts`, with tests for a promotion and a custom start.
+- **The engine's line, played on the board.** Choosing a move in the reason for a marked move (1.1.0, section 4) shows the position the line reaches there, with a bar across the board saying it is the engine's line and not the game, and a button back to the game.
 - **Turn the board round**: a button by the step buttons, and F.
 - **The admin's own arrows**: right-drag draws, a click clears, as the board library provides.
 
@@ -338,6 +381,7 @@ A game needs the admin when a model's illegal move waits for a decision, when a 
 **Files:** new `components/ResultCard.tsx`, `shared/stats.ts`, `shared/ipc.ts`, `main/index.ts`, `pages/LiveGame.tsx`.
 
 - **A card when the game is over:** the result and how it came, the number of moves, how long it took, and for each side its thinking time, cost, tokens, accuracy, the count of each of the engine's marks, and its illegal answers.
+- **Each side's marked moves, each with its reason** (1.1.0, section 4). Choosing one goes to it.
 - **Whether it counted,** and if not, why.
 - **What it did to the ratings:** each competitor's rating before and after. A new call works the ratings out twice, with and without the game.
 - **On the Play screen as well as from the library:** "Save as PGN…" and "Analyse again". Today they appear only when the game is opened from the library.
@@ -431,6 +475,7 @@ A series has a cap. A single game at a high effort on a large model has none.
 - **Piece sets, board colours, a switch for light and dark.** The app follows the system, and none of it helps anyone watch a model.
 - **Premoves.**
 - **Several lines from the engine, or a long look with no cap.** It would take the processor from a Stockfish seat for little gain.
+- **A model asked to explain a marked move in its own words.** It costs a call each time and can be wrong about the board. The playing model can already be asked "Why that move?" aside.
 - **Several boards on one screen.** A series plays one game at a time.
 - **Streaming on the Claude CLI.** It would show one line, the move.
 - **Asking a blind model for the board by itself every few moves.** A loop of paid calls.
@@ -439,7 +484,7 @@ A series has a cap. A single game at a high effort on a large model has none.
 
 - **Unit tests** for everything worked out from a game alone: the graph's points, what has been taken, the comparison of two positions, what needs the admin, the rating before and after a game, the key of a competitor with commentary on. And for the order of the engine's looks, with a stand-in for the engine. They live in `src/shared` and `src/main`, which is where the test run looks.
 - **End-to-end checks** added with each release, and run in CI from 1.1.0:
-  - 1.1.0: the four window sizes, the dots, the menu, the keys, a bar that is never empty during a fast game.
+  - 1.1.0: the four window sizes, the dots, the menu, the keys, a bar that is never empty during a fast game, a marked move that says why.
   - 1.2.0: the tabs, a card for each move, the whole conversation.
   - 1.3.0: the rule changed mid-game, the result card.
   - 1.4.0: text arriving before a move.
@@ -461,14 +506,14 @@ The times are clock time for a pull request with its review rounds, from what th
 
 | #   | Release | Estimate                     | Depends on                           |
 | --- | ------- | ---------------------------- | ------------------------------------ |
-| 1   | 1.1.0   | 55 min                       | nothing                              |
+| 1   | 1.1.0   | 70 min                       | nothing                              |
 | 2   | 1.2.0   | 45 min                       | 1.1.0                                |
 | 3   | 1.3.0   | 45 min                       | 1.2.0                                |
 | 4   | 1.4.0   | 50 min                       | 1.2.0 (the Thinking tab); the probes |
 | 5   | 1.5.0   | 30 min                       | 1.2.0                                |
 | 6   | 1.6.0   | 25 min                       | 1.1.0                                |
-|     | **All** | **about 4 hours 15 minutes** |                                      |
+|     | **All** | **about 4 hours 30 minutes** |                                      |
 
-- **1.1.0 goes first and alone:** it is what is broken, and everything after is laid out on top of it. It grew by about 20 minutes with the engine's three looks and the CI job.
+- **1.1.0 goes first and alone:** it is what is broken, and everything after is laid out on top of it. It grew by about 35 minutes with the engine's three looks, the reasons and the CI job, and is built as two stacked pull requests if that proves too much for one: the screen first (sections 1, 2 and 5 to 11), then the engine (sections 3 and 4).
 - **1.5.0 and 1.6.0 do not depend on each other or on 1.3.0 and 1.4.0,** so they can be built while those are in review.
 - **The estimate most likely to be wrong is 1.4.0,** which rests on how four outside programs behave.
