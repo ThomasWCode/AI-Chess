@@ -1,20 +1,9 @@
 // What a call costs. Prices are per million tokens in US dollars, and change: these are the
 // defaults, and Settings can override any of them.
 
-export interface Price {
-  input: number
-  output: number
-  /** Tokens read back from the prompt cache. */
-  cachedInput?: number
-  /** Tokens written to the prompt cache. */
-  cacheWrite?: number
-}
+import type { Price, PriceRow } from '@shared/settings'
 
-export interface PriceRow {
-  /** A model id, or the start of one. The longest match wins. */
-  model: string
-  price: Price
-}
+export type { Price, PriceRow }
 
 /**
  * Anthropic: the published first-party rates as of 3 Nov 2026. Cache reads default to a tenth

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Four squares of the board, and a piece seen from above. -->
+  <defs>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="104" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#e9e2c8" />
+    <rect x="256" width="256" height="256" fill="#5f8a6b" />
+    <rect y="256" width="256" height="256" fill="#5f8a6b" />
+  </g>
+  <circle cx="256" cy="256" r="156" fill="#14232b" />
+  <circle cx="256" cy="256" r="122" fill="#e0b863" />
+  <circle cx="256" cy="256" r="58" fill="#14232b" />
+</svg>

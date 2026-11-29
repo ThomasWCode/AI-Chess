@@ -146,7 +146,8 @@ legend {
 
 .setup-error {
   padding: var(--gap-3) var(--gap-4);
-  border-left: 3px solid var(--flag);
+  border: 1px solid var(--flag);
+  border-radius: var(--corner);
   background: var(--table);
 }
 

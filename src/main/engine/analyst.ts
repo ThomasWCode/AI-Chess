@@ -36,10 +36,13 @@ export class Analyst {
    * (after an illegal move was let stand) is not something an engine can be given.
    */
   evaluate(fen: string, limit?: SearchLimit): Promise<PositionEval | null> {
-    const key = `${fen}|${limit?.depth ?? ''}|${limit?.movetimeMs ?? ''}`
+    // Remembered by the search that was really made, so a view found with a shorter look is
+    // not given back once the admin has asked for a longer one.
+    const search = limit ?? { movetimeMs: this.options.movetimeMs }
+    const key = `${fen}|${search.depth ?? ''}|${search.movetimeMs ?? ''}`
     const known = this.cache.get(key)
     if (known) return known
-    const pending = this.look(fen, limit).catch(() => null)
+    const pending = this.look(fen, search).catch(() => null)
     this.cache.set(key, pending)
     if (this.cache.size > this.cacheSize) {
       // Maps keep the order things were added in, so the first key is the oldest.
@@ -52,7 +55,7 @@ export class Analyst {
     return pending
   }
 
-  private async look(fen: string, limit?: SearchLimit): Promise<PositionEval | null> {
+  private async look(fen: string, limit: SearchLimit): Promise<PositionEval | null> {
     let status: ReturnType<typeof positionStatus>
     try {
       status = positionStatus(fen)
@@ -62,9 +65,14 @@ export class Analyst {
     if (status.over) return finalEval(status.result, status.termination === 'checkmate')
     if (!isEngineSafe(fen)) return null
     const engine = await this.engine()
-    const found = await engine.search(fen, limit ?? { movetimeMs: this.options.movetimeMs })
+    const found = await engine.search(fen, limit)
     if (found.cp === undefined && found.mate === undefined) return null
     return fromSideToMove(found, turnOf(fen), found.depth, found.bestMove ?? undefined)
+  }
+
+  /** Changes how long the engine looks at each position from now on. */
+  setMovetime(ms: number): void {
+    this.options.movetimeMs = ms
   }
 
   /**

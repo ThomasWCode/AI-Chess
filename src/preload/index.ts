@@ -12,6 +12,9 @@ function call<K extends Exclude<keyof Api, ApiEvent>>(name: K): Api[K] {
 const api: Api = {
   getAppInfo: call('getAppInfo'),
   getRouteStatus: call('getRouteStatus'),
+  getSettings: call('getSettings'),
+  saveSettings: call('saveSettings'),
+  openDataFolder: call('openDataFolder'),
   listModels: call('listModels'),
   startGame: call('startGame'),
   getGame: call('getGame'),

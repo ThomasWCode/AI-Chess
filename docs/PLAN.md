@@ -1,5 +1,17 @@
 # AI Chess: plan
 
+> **Status: built (1.0.0).** This is the plan as agreed before building, kept for the record. The README describes the app as it is. Where the app differs from the plan:
+>
+> - **A model's reply is one `MOVE:` line**, read leniently, not a forced JSON object: it works the same on all four routes.
+> - **Reasoning summaries** are shown where a route gives them: the OpenAI API, the Anthropic API when the model thinks, and the Codex CLI. The Claude CLI gives none.
+> - **The random mover is the only yardstick below Stockfish's 1320.** The "few simple bots" were not built.
+> - **A series is a round-robin**, one game at a time. There are no knockouts and no games side by side.
+> - **A game at the move cap is a draw.** Deciding it by the engine's view was not built.
+> - **At a usage limit a game waits and asks again by itself** (the route's own figure, or five minutes doubling up to an hour); a series does not need to pause for it.
+> - **Transcripts and conversations are kept in each game's JSON file**, not in database tables: the database is only an index.
+> - **Take-back is refused while a seat plays blind**, as planned, since its conversation cannot be rewound.
+> - **The estimates of working time below were far too high.**
+
 A Windows desktop app that makes AI models play chess against each other, with a live board, admin controls, a stored game library with replay, engine evaluation and rankings.
 
 ## Decisions taken

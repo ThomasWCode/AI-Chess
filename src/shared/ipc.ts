@@ -15,6 +15,7 @@ import type {
   StoredGame
 } from './types'
 import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
+import type { AppSettings, SettingsView } from './settings'
 import type { StatsReport } from './stats'
 
 export interface AppInfo {
@@ -35,6 +36,11 @@ export interface ModelList {
 export interface Api {
   getAppInfo(): Promise<AppInfo>
   getRouteStatus(): Promise<RouteStatus>
+  getSettings(): Promise<SettingsView>
+  /** Saves the settings and returns them as they were stored. */
+  saveSettings(settings: AppSettings): Promise<SettingsView>
+  /** Opens the folder the games are kept in. */
+  openDataFolder(): Promise<void>
   listModels(route: Route, refresh?: boolean): Promise<ModelList>
 
   startGame(config: GameConfig): Promise<Outcome<string>>
@@ -82,6 +88,9 @@ export type ApiEvent = 'onGameUpdate' | 'onSeriesUpdate'
 export const channels = {
   getAppInfo: 'app:info',
   getRouteStatus: 'app:routes',
+  getSettings: 'settings:get',
+  saveSettings: 'settings:save',
+  openDataFolder: 'app:open-data',
   listModels: 'models:list',
   startGame: 'game:start',
   getGame: 'game:get',

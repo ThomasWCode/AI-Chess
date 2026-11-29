@@ -5,6 +5,13 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { channels, type Api, type ApiEvent, type AppInfo } from '@shared/ipc'
 import type { SeriesState } from '@shared/series'
+import {
+  cleanSettings,
+  effectivePrices,
+  reanalysisMs,
+  type AppSettings,
+  type SettingsView
+} from '@shared/settings'
 import { computeStats } from '@shared/stats'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
@@ -12,6 +19,7 @@ import { toPgn } from './core/pgn'
 import { endedInDraw, importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
+import { DEFAULT_PRICES } from './players/api/pricing'
 import { Catalog } from './players/catalog'
 import { ProviderError } from './players/types'
 import { EngineService, locateEngine } from './engine/service'
@@ -27,7 +35,7 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -96,8 +104,16 @@ app.whenReady().then(() => {
   store.syncWithFiles()
   store.closeAbandoned()
 
+  // Read once, and replaced whenever Settings is saved: everything below asks for it afresh.
+  let settings: AppSettings = cleanSettings(store.getSetting<Partial<AppSettings>>('app', {}))
+  const settingsView = (): SettingsView => ({ settings, defaultPrices: DEFAULT_PRICES })
+  const commands = (): { claude?: string; codex?: string } => ({
+    claude: settings.claudeCommand,
+    codex: settings.codexCommand
+  })
+
   const sessionsDir = join(dataDir, 'sessions')
-  const catalog = new Catalog({ cwd: dataDir })
+  const catalog = new Catalog({ cwd: dataDir, commands })
   const toWindows = (channel: string, payload: unknown): void => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(channel, payload)
@@ -112,11 +128,14 @@ app.whenReady().then(() => {
       process.env['AI_CHESS_ENGINE']
     )
   )
+  engines.analyst?.setMovetime(settings.analysisMs)
   const games: GameManager = new GameManager({
     store,
     playerDeps: (config) => ({
       sessionsDir,
       commentary: config.commentary,
+      commands: commands(),
+      prices: effectivePrices(settings.prices, DEFAULT_PRICES),
       engine: (seat) => {
         const player = engines.player(seat)
         if (!player) throw new ProviderError('No chess engine is installed.')
@@ -166,6 +185,16 @@ app.whenReady().then(() => {
       openaiKey: hasKey('openai'),
       engine: await engines.status()
     }),
+    getSettings: async () => settingsView(),
+    saveSettings: async (next) => {
+      settings = cleanSettings(next)
+      store.setSetting('app', settings)
+      engines.analyst?.setMovetime(settings.analysisMs)
+      return settingsView()
+    },
+    openDataFolder: async () => {
+      await shell.openPath(dataDir)
+    },
     listModels: (route, refresh) => catalog.models(route, refresh),
     startGame: async (config) => games.start(config),
     getGame: async (id) => games.view(id),
@@ -230,7 +259,9 @@ app.whenReady().then(() => {
     analyseGame: async (id) => {
       if (!engines.analyst) return { ok: false, error: 'No chess engine is installed.' }
       // Longer than the look each move gets while a game is being played.
-      return reanalyse({ games, store, judge: engines.analyst, send }, id, { movetimeMs: 1200 })
+      return reanalyse({ games, store, judge: engines.analyst, send }, id, {
+        movetimeMs: reanalysisMs(settings.analysisMs)
+      })
     }
   })
 
