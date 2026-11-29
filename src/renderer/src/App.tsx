@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { AppInfo } from '@shared/ipc'
-import type { GameSnapshot } from '@shared/types'
+import type { GameSnapshot, RouteStatus } from '@shared/types'
 import { useGame } from './lib/hooks'
+import { Library } from './pages/Library'
 import { LiveGame } from './pages/LiveGame'
 import { Setup } from './pages/Setup'
 
@@ -18,7 +19,7 @@ const pages: { id: PageId; name: string; title: string; about: string }[] = [
     id: 'library',
     name: 'Library',
     title: 'Library',
-    about: 'Every finished game, ready to replay.'
+    about: 'Every game that has been played, ready to replay.'
   },
   {
     id: 'series',
@@ -72,8 +73,15 @@ function App(): React.JSX.Element {
   const [pageId, setPageId] = useState<PageId>('play')
   const [gameId, setGameId] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [libraryId, setLibraryId] = useState<string | null>(null)
+  const [routes, setRoutes] = useState<RouteStatus | null>(null)
   const view = useGame(gameId)
+  const replay = useGame(libraryId)
   const page = pages.find((p) => p.id === pageId)!
+
+  useEffect(() => {
+    window.api.getRouteStatus().then(setRoutes)
+  }, [])
 
   // A game already being played when the window opens is picked up again.
   useEffect(() => {
@@ -93,7 +101,9 @@ function App(): React.JSX.Element {
     else setProblem(outcome.error)
   }
 
-  const showingGame = pageId === 'play' && view !== null
+  const showingReplay = pageId === 'library' && replay !== null
+  const showingGame = (pageId === 'play' && view !== null) || showingReplay
+  const engine = routes?.engine.found ?? false
   const playing =
     view !== null && view.game.status !== 'finished' && view.game.status !== 'interrupted'
 
@@ -116,14 +126,31 @@ function App(): React.JSX.Element {
         </div>
       </nav>
       <main className={showingGame ? 'page page-game' : 'page'}>
-        {showingGame ? (
+        {showingReplay ? (
+          <LiveGame
+            key={replay.game.id}
+            view={replay}
+            context="library"
+            engine={engine}
+            onNewGame={() => setLibraryId(null)}
+            onRematch={rematch}
+            onBack={() => setLibraryId(null)}
+          />
+        ) : showingGame && view ? (
           <>
             {problem && (
               <p className="game-problem" role="alert">
                 The rematch could not start. {problem}
               </p>
             )}
-            <LiveGame view={view} onNewGame={() => setGameId(null)} onRematch={rematch} />
+            <LiveGame
+              key={view.game.id}
+              view={view}
+              context="play"
+              engine={engine}
+              onNewGame={() => setGameId(null)}
+              onRematch={rematch}
+            />
           </>
         ) : (
           <>
@@ -133,6 +160,8 @@ function App(): React.JSX.Element {
             </header>
             {pageId === 'play' ? (
               <Setup onStarted={setGameId} />
+            ) : pageId === 'library' ? (
+              <Library onOpen={setLibraryId} />
             ) : pageId === 'settings' ? (
               <Settings />
             ) : (

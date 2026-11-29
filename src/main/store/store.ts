@@ -246,10 +246,11 @@ export class Store {
     }
   }
 
-  listGames(limit = 500): GameSummary[] {
+  /** Every game, newest first. A row is small, so thousands of them are no burden. */
+  listGames(): GameSummary[] {
     const rows = this.db
-      .prepare('SELECT * FROM games ORDER BY created_at DESC LIMIT ?')
-      .all(limit) as unknown as GameRow[]
+      .prepare('SELECT * FROM games ORDER BY created_at DESC')
+      .all() as unknown as GameRow[]
     return rows.map(toSummary)
   }
 
@@ -260,6 +261,10 @@ export class Store {
     const path = join(this.gamesDir, `${row.file}.json`)
     if (!existsSync(path)) return null
     return JSON.parse(readFileSync(path, 'utf8')) as StoredGame
+  }
+
+  hasGame(id: string): boolean {
+    return this.db.prepare('SELECT 1 FROM games WHERE id = ?').get(id) !== undefined
   }
 
   deleteGame(id: string): void {

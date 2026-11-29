@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  START_FEN,
   colorName,
+  gameAccuracy,
   seatDetail,
   seatTitle,
   moveNumberOf,
@@ -13,9 +15,12 @@ import {
   type SquareMove
 } from '@shared/types'
 import { Board, type BoardArrow } from '../components/Board'
-import { useNow } from '../lib/hooks'
+import { EvalBar, EvalGraph, Verdict } from '../components/Eval'
+import { useNow, useStored } from '../lib/hooks'
 import {
+  classMark,
   clock,
+  evalLabel,
   count,
   duration,
   money,
@@ -31,6 +36,8 @@ function SeatPlate(props: {
   color: Color
   seat: SeatState
   game: GameSnapshot
+  /** The average accuracy of this side's moves, when the engine's view is being shown. */
+  accuracy?: number
 }): React.JSX.Element {
   const { color, seat, game } = props
   const thinking = game.thinking?.color === color ? game.thinking : undefined
@@ -72,6 +79,12 @@ function SeatPlate(props: {
             </dd>
           </div>
         )}
+        {props.accuracy !== undefined && (
+          <div>
+            <dt>Accuracy</dt>
+            <dd>{Math.round(props.accuracy)}%</dd>
+          </div>
+        )}
         <div>
           <dt>Illegal answers</dt>
           <dd data-bad={seat.illegalAttempts > 0 || undefined}>{seat.illegalAttempts}</dd>
@@ -85,6 +98,8 @@ function MoveSheet(props: {
   moves: MoveRecord[]
   shown: number
   onShow: (ply: number) => void
+  /** Whether to show the engine's marks: ?! ? ?? */
+  marks: boolean
 }): React.JSX.Element {
   const { moves, shown, onShow } = props
   const end = useRef<HTMLTableRowElement>(null)
@@ -124,6 +139,11 @@ function MoveSheet(props: {
           onClick={() => onShow(move.ply)}
         >
           {move.san}
+          {props.marks && classMark(move.eval?.class) && (
+            <span className="sheet-mark" data-class={move.eval?.class}>
+              {classMark(move.eval?.class)}
+            </span>
+          )}
           {move.attempts.length > 0 && <sup>{move.attempts.length}</sup>}
         </button>
       </td>
@@ -147,7 +167,11 @@ function MoveSheet(props: {
   )
 }
 
-function MoveDetail(props: { move: MoveRecord; game: GameSnapshot }): React.JSX.Element {
+function MoveDetail(props: {
+  move: MoveRecord
+  game: GameSnapshot
+  verdict: boolean
+}): React.JSX.Element {
   const { move, game } = props
   const seat = move.color === 'w' ? game.white : game.black
   const facts: string[] = []
@@ -171,6 +195,7 @@ function MoveDetail(props: { move: MoveRecord; game: GameSnapshot }): React.JSX.
         </span>
       </h3>
       {!move.legal && <p className="detail-flag">Not a legal move. You let it stand.</p>}
+      {props.verdict && <Verdict move={move} />}
       {facts.length > 0 && <p className="detail-facts">{facts.join(', ')}</p>}
       {move.comment && <p className="detail-comment">“{move.comment}”</p>}
       {move.attempts.length > 0 && (
@@ -295,8 +320,13 @@ function statusLine(game: GameSnapshot, now: number): string {
 
 export function LiveGame(props: {
   view: GameView
+  /** Where the game is being looked at: being played, or taken out of the library. */
+  context: 'play' | 'library'
+  /** Whether there is an engine to look at the game again. */
+  engine: boolean
   onNewGame: () => void
   onRematch: (game: GameSnapshot) => void
+  onBack?: () => void
 }): React.JSX.Element {
   const { view } = props
   const game = view.game
@@ -308,6 +338,10 @@ export function LiveGame(props: {
   const [byHandFor, setByHandFor] = useState<string | null>(null)
   const [deciding, setDeciding] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [showEval, setShowEval] = useStored('show-eval', true)
+  const [playing, setPlaying] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const now = useNow(game.status === 'waiting-for-limit')
 
   const pendingKey = game.pendingIllegal
@@ -364,6 +398,60 @@ export function LiveGame(props: {
   const top: Color = bottom === 'w' ? 'b' : 'w'
   const unrated = over ? unratedReason(game) : null
 
+  const hasEval = game.moves.some((m) => m.eval)
+  // Before any move the bar shows the game as level, which is true of the usual starting
+  // position. A game set up from some other position may be won or lost before it begins,
+  // and the engine's view of that position is not kept, so there the bar shows nothing.
+  const startWin = ply === 0 && hasEval && game.startFen === START_FEN ? 50 : undefined
+  const accuracy = showEval ? gameAccuracy(game.moves) : { w: undefined, b: undefined }
+  const shownEval = showEval ? move?.eval : undefined
+
+  const go = (to: number): void => {
+    const target = Math.max(0, Math.min(latest, to))
+    setShown(target === latest && !over ? null : target)
+  }
+
+  // Playing a finished game through, a move a second.
+  useEffect(() => {
+    if (!playing) return
+    const timer = setInterval(() => {
+      setShown((current) => {
+        const next = (current ?? latest) + 1
+        if (next >= latest) setPlaying(false)
+        return Math.min(latest, next)
+      })
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [playing, latest])
+
+  // The arrow keys step through the moves, as long as nothing is being typed.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      setShown((current) => {
+        const at = current ?? latest
+        const next = Math.max(0, Math.min(latest, at + (event.key === 'ArrowLeft' ? -1 : 1)))
+        return next === latest && !over ? null : next
+      })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [latest, over])
+
+  const library = async (
+    what: string,
+    work: () => Promise<{ ok: true } | { ok: false; error: string }>
+  ): Promise<void> => {
+    setProblem(null)
+    setBusy(what)
+    const outcome = await work()
+    setBusy(null)
+    if (!outcome.ok) setProblem(outcome.error)
+  }
+
   return (
     <div className="game">
       <header className="game-status" data-status={game.status}>
@@ -377,7 +465,14 @@ export function LiveGame(props: {
         )}
       </header>
 
-      <div className="game-board">
+      <div className="game-board" data-eval={showEval || undefined}>
+        {showEval && (
+          <EvalBar
+            win={shownEval?.win ?? startWin}
+            label={shownEval ? evalLabel(shownEval) : '0.0'}
+            whiteAtBottom={bottom === 'w'}
+          />
+        )}
         <Board
           fen={fen}
           bottom={bottom}
@@ -392,22 +487,78 @@ export function LiveGame(props: {
       </div>
 
       <aside className="game-side">
-        <SeatPlate color={top} seat={top === 'w' ? game.white : game.black} game={game} />
-        <IllegalPanel game={game} byHand={byHand} setByHand={setByHand} act={act} />
-        <MoveSheet
-          moves={game.moves}
-          shown={ply}
-          onShow={(p) => setShown(p === latest ? null : p)}
+        <SeatPlate
+          color={top}
+          seat={top === 'w' ? game.white : game.black}
+          game={game}
+          accuracy={accuracy[top]}
         />
-        <SeatPlate color={bottom} seat={bottom === 'w' ? game.white : game.black} game={game} />
+        <IllegalPanel game={game} byHand={byHand} setByHand={setByHand} act={act} />
+        <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />
+        {showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
+        <div className="game-nav" role="group" aria-label="Step through the moves">
+          {/* Signs to look at, words for a screen reader: four long words would not fit the row. */}
+          <button
+            onClick={() => go(0)}
+            disabled={ply === 0}
+            aria-label="Start"
+            title="To the start"
+          >
+            «
+          </button>
+          <button
+            onClick={() => go(ply - 1)}
+            disabled={ply === 0}
+            aria-label="Back"
+            title="One move back (left arrow)"
+          >
+            ‹
+          </button>
+          <button
+            onClick={() => go(ply + 1)}
+            disabled={ply >= latest}
+            aria-label="Forward"
+            title="One move forward (right arrow)"
+          >
+            ›
+          </button>
+          <button
+            onClick={() => go(latest)}
+            disabled={ply >= latest}
+            aria-label="End"
+            title="To the latest move"
+          >
+            »
+          </button>
+          {over && latest > 1 && (
+            <button
+              aria-pressed={playing}
+              onClick={() => {
+                if (!playing && ply >= latest) setShown(0)
+                setPlaying(!playing)
+              }}
+            >
+              {playing ? 'Stop' : 'Play through'}
+            </button>
+          )}
+          <span className="controls-gap" />
+          <button
+            aria-pressed={showEval}
+            title="Show or hide what the engine thinks"
+            onClick={() => setShowEval(!showEval)}
+          >
+            Engine
+          </button>
+        </div>
+        <SeatPlate
+          color={bottom}
+          seat={bottom === 'w' ? game.white : game.black}
+          game={game}
+          accuracy={accuracy[bottom]}
+        />
       </aside>
 
       <footer className="game-controls">
-        {!atLatest && (
-          <button className="game-back-live" onClick={() => setShown(null)}>
-            Showing move {ply} of {latest}. Back to the latest position
-          </button>
-        )}
         {handMode && !byHand && (
           <p className="game-forcing">
             Move a piece for {colorName(game.turn)}. Any piece can go to any square.
@@ -418,7 +569,45 @@ export function LiveGame(props: {
             {problem}
           </p>
         )}
-        {over ? (
+        {over && props.context === 'library' ? (
+          <div className="controls-row">
+            <button className="primary" onClick={props.onBack}>
+              Back to the library
+            </button>
+            <button
+              disabled={busy !== null}
+              onClick={() => library('Saving', () => window.api.savePgn(game.id))}
+            >
+              Save as PGN…
+            </button>
+            {props.engine && (
+              <button
+                disabled={busy !== null}
+                title="Has the engine look at every move again, for longer"
+                onClick={() => library('Analysing', () => window.api.analyseGame(game.id))}
+              >
+                {busy === 'Analysing' ? 'Analysing…' : 'Analyse again'}
+              </button>
+            )}
+            <span className="controls-gap" />
+            {confirmDelete ? (
+              <>
+                <button
+                  className="danger"
+                  onClick={async () => {
+                    await window.api.deleteGame(game.id)
+                    props.onBack?.()
+                  }}
+                >
+                  Delete this game for good
+                </button>
+                <button onClick={() => setConfirmDelete(false)}>Keep it</button>
+              </>
+            ) : (
+              <button onClick={() => setConfirmDelete(true)}>Delete…</button>
+            )}
+          </div>
+        ) : over ? (
           <div className="controls-row">
             <button className="primary" onClick={props.onNewGame}>
               New game
@@ -427,6 +616,10 @@ export function LiveGame(props: {
           </div>
         ) : (
           <div className="controls-row">
+            {/* A game still being played can be opened from the library too, and must offer the way back. */}
+            {props.context === 'library' && (
+              <button onClick={props.onBack}>Back to the library</button>
+            )}
             {game.status === 'paused' ? (
               game.stepMode ? (
                 <>
@@ -502,7 +695,7 @@ export function LiveGame(props: {
 
       <div className="game-detail">
         {move ? (
-          <MoveDetail move={move} game={game} />
+          <MoveDetail move={move} game={game} verdict={showEval} />
         ) : (
           <p className="sheet-empty">Choose a move to see what the model wrote.</p>
         )}

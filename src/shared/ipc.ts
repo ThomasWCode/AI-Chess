@@ -46,6 +46,12 @@ export interface Api {
   listGames(): Promise<GameSummary[]>
   loadGame(id: string): Promise<StoredGame | null>
   deleteGame(id: string): Promise<Outcome>
+  /** Asks where to save, and writes the game there as PGN. `value` is false when cancelled. */
+  savePgn(id: string): Promise<Outcome<boolean>>
+  /** Asks for a PGN file and adds its games to the library. `value` is how many were added. */
+  importPgn(): Promise<Outcome<number>>
+  /** Has the engine look again, for longer, at every move of a finished game. */
+  analyseGame(id: string): Promise<Outcome>
 
   /** Calls back whenever a game being played changes. Returns a function that stops it. */
   onGameUpdate(listener: (view: GameView) => void): () => void
@@ -64,5 +70,8 @@ export const channels = {
   listGames: 'library:list',
   loadGame: 'library:load',
   deleteGame: 'library:delete',
+  savePgn: 'library:save-pgn',
+  importPgn: 'library:import-pgn',
+  analyseGame: 'library:analyse',
   onGameUpdate: 'game:update'
 } as const satisfies Record<keyof Api, string>

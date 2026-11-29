@@ -8,12 +8,13 @@
 .game {
   /* The board is as big as the window allows, leaving room for the status line above and the
      controls below, and for the side column beside it. */
+  /* 34px is the engine's bar and the gap beside it. */
   --board: max(
     280px,
-    min(calc(100vh - 190px), calc(100vw - 208px - 2 * var(--gap-5) - 360px - var(--gap-4)))
+    min(calc(100vh - 190px), calc(100vw - 208px - 2 * var(--gap-5) - 360px - 34px - var(--gap-4)))
   );
   display: grid;
-  grid-template-columns: var(--board) minmax(320px, 1fr);
+  grid-template-columns: max-content minmax(320px, 1fr);
   grid-template-rows: auto var(--board) minmax(0, 1fr);
   grid-template-areas:
     'status status'

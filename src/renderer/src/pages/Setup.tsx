@@ -18,6 +18,7 @@ const ROUTES: Route[] = [
   'codex-cli',
   'anthropic-api',
   'openai-api',
+  'stockfish',
   'random',
   'human'
 ]
@@ -90,6 +91,9 @@ function SeatPicker(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [llm, loading, models, seat.model, seat.effort, typing])
 
+  const eloMin = props.status?.engine.eloMin
+  const eloMax = props.status?.engine.eloMax
+
   const missingKey =
     (seat.route === 'anthropic-api' && props.status && !props.status.anthropicKey) ||
     (seat.route === 'openai-api' && props.status && !props.status.openaiKey)
@@ -110,7 +114,9 @@ function SeatPicker(props: {
                 ? { route, infoLevel: seat.infoLevel ?? 'board' }
                 : route === 'human'
                   ? { route, name: 'You' }
-                  : { route }
+                  : route === 'stockfish'
+                    ? { route, elo: 1500, moveTimeMs: 300 }
+                    : { route }
             )
           }}
         >
@@ -220,6 +226,60 @@ function SeatPicker(props: {
               ))}
             </select>
             <small>{INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.about}</small>
+          </label>
+        </>
+      )}
+
+      {seat.route === 'stockfish' && (
+        <>
+          {props.status && !props.status.engine.found && (
+            <p className="field-warn">
+              {props.status.engine.note ??
+                'No chess engine was found, so a game with it cannot start.'}
+            </p>
+          )}
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={seat.elo === undefined}
+              onChange={(e) =>
+                onChange({ ...seat, elo: e.target.checked ? undefined : (eloMin ?? 1500) })
+              }
+            />
+            <span>Full strength</span>
+          </label>
+          {seat.elo !== undefined && (
+            <label className="field">
+              <span>Strength (Elo)</span>
+              <input
+                type="number"
+                min={eloMin}
+                max={eloMax}
+                step={10}
+                value={seat.elo}
+                onChange={(e) =>
+                  onChange({ ...seat, elo: Number(e.target.value) || eloMin || 1500 })
+                }
+              />
+              {eloMin !== undefined && eloMax !== undefined && (
+                <small>
+                  {props.status?.engine.name ?? 'The engine'} can be set from {eloMin} to {eloMax}.
+                </small>
+              )}
+            </label>
+          )}
+          <label className="field">
+            <span>Time per move (milliseconds)</span>
+            <input
+              type="number"
+              min={50}
+              max={60000}
+              step={50}
+              value={seat.moveTimeMs ?? 300}
+              onChange={(e) =>
+                onChange({ ...seat, moveTimeMs: Math.max(50, Number(e.target.value) || 300) })
+              }
+            />
           </label>
         </>
       )}

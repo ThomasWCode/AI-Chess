@@ -18,6 +18,10 @@ This repository is being built in stages. The plan is in [docs/PLAN.md](docs/PLA
   - Admin controls: pause and resume, play one move at a time, stop waiting for a move, move a piece for either side (within the rules or against them), take a move back, and end the game with a result or none.
   - An illegal move stops the game and shows the move, how the app reads it, and the model's reply. You choose: ask again, play it anyway, move it by hand, or forfeit.
   - A game that was bent (an illegal move let stand, a move forced, a result decided by you) is marked as not counting for ratings.
+- **0.4.0:** the engine, and the library.
+  - Stockfish looks at every move as it is played: an evaluation bar beside the board, a graph of the game, a mark on each inaccuracy (`?!`), mistake (`?`) and blunder (`??`), and an accuracy figure for each side. One button hides all of it. None of it is ever shown to a player.
+  - Stockfish can also take a seat, at full strength or limited to a rating, which ties the models' results to a known scale.
+  - **Library** lists every game. Open one to replay it: step with the buttons or the arrow keys, play it through, save it as PGN, have the engine look again for longer, or delete it. PGN files from elsewhere can be brought in.
 
 ## Running it from source
 
@@ -25,8 +29,11 @@ You need [Node.js](https://nodejs.org) 24 or newer.
 
 ```
 npm install
+npm run engine
 npm run dev
 ```
+
+`npm run engine` downloads the latest official [Stockfish](https://stockfishchess.org) into `engines/`, which git ignores. The app runs without it, but then there is no evaluation and no engine to play against.
 
 ## Playing a game from the command line
 
@@ -82,6 +89,7 @@ node scripts/shot.mjs shot.png Settings --dark
 - `src/main`: the main process. All game logic lives here and has no UI in it.
   - `core`: the rules, reading a model's reply, the prompts, and the game runner.
   - `players`: the four model routes, the random mover and the human seat.
+  - `engine`: talking to Stockfish, and turning its scores into a verdict on each move.
   - `store`: the game files and the SQLite index beside them.
 - `src/preload`: the one door between the UI and the main process.
   - `games.ts`: the games being played now; `index.ts` connects it to the window.
@@ -91,3 +99,5 @@ node scripts/shot.mjs shot.png Settings --dark
 ## Licence
 
 GPL-3.0. See [LICENSE](LICENSE).
+
+Stockfish is also GPL-3.0. It is not part of this repository: the setup script downloads it, and the app runs it as a separate program.

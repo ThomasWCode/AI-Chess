@@ -105,7 +105,10 @@ export class GameManager {
       save(game)
       this.deps.onMove?.(runner, move.ply)
     })
-    save(runner.snapshot())
+    const opening = runner.snapshot()
+    save(opening)
+    // The moves of an opening are looked at by the engine too, so the graph starts at move one.
+    for (const move of opening.moves) this.deps.onMove?.(runner, move.ply)
     void runner.run().then((game) => {
       save(game)
       this.deps.onFinished?.(game, seriesId)

@@ -1,0 +1,226 @@
+/* The library of finished games, and the engine's view of a game. */
+
+.library-tools {
+  display: flex;
+  gap: var(--gap-3);
+  margin-bottom: var(--gap-4);
+}
+
+.library-tools input {
+  width: min(360px, 50%);
+}
+
+.library-message {
+  margin-bottom: var(--gap-3);
+  color: var(--sound);
+}
+
+.library-more {
+  margin-top: var(--gap-3);
+  color: var(--ink-soft);
+}
+
+.library-bad {
+  color: var(--flag);
+}
+
+.library-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--table);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+}
+
+.library-table th {
+  padding: var(--gap-2) var(--gap-3);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 400;
+  text-align: left;
+}
+
+.library-table td {
+  padding: var(--gap-2) var(--gap-3);
+  border-bottom: 1px solid var(--felt);
+  vertical-align: baseline;
+}
+
+.library-table tbody tr {
+  cursor: pointer;
+}
+
+.library-table tbody tr:hover {
+  background: var(--felt);
+}
+
+.library-table .number {
+  text-align: right;
+}
+
+.library-table td[data-won] {
+  font-weight: 650;
+}
+
+.library-result {
+  font-stretch: 112%;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.library-table button.link {
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* ---- the engine's view ---- */
+
+.game-board {
+  display: flex;
+  gap: var(--gap-2);
+}
+
+.evalbar {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 26px;
+  height: var(--board);
+  border-radius: var(--corner-board);
+  overflow: hidden;
+  background: #1b2a31;
+}
+
+.evalbar[data-flipped] {
+  justify-content: flex-start;
+}
+
+.evalbar[data-unknown] {
+  opacity: 0.45;
+}
+
+.evalbar-white {
+  background: #f4f1e4;
+  transition: height 320ms ease;
+}
+
+.evalbar-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  font-size: 10px;
+  font-weight: 700;
+  font-stretch: 78%;
+  text-align: center;
+}
+
+/* The figure sits at the end of the bar belonging to the side that is ahead. */
+.evalbar-label[data-side='white'] {
+  bottom: 3px;
+  color: #14232b;
+}
+
+.evalbar-label[data-side='black'] {
+  top: 3px;
+  color: #f4f1e4;
+}
+
+.evalbar[data-flipped] .evalbar-label[data-side='white'] {
+  top: 3px;
+  bottom: auto;
+}
+
+.evalbar[data-flipped] .evalbar-label[data-side='black'] {
+  top: auto;
+  bottom: 3px;
+}
+
+.evalgraph {
+  flex: none;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--corner);
+  cursor: pointer;
+}
+
+.evalgraph-black {
+  fill: #1b2a31;
+}
+
+.evalgraph-white {
+  fill: #f4f1e4;
+}
+
+.evalgraph-even {
+  stroke: var(--boxwood);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.7;
+}
+
+.evalgraph-now {
+  stroke: var(--boxwood);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.evalgraph-blunder {
+  fill: var(--flag);
+}
+
+.evalgraph-mistake {
+  fill: var(--hold);
+}
+
+.game-nav {
+  display: flex;
+  flex: none;
+  gap: var(--gap-1);
+}
+
+.game-nav button {
+  padding: 4px 10px;
+  font-size: var(--step--1);
+}
+
+.sheet-mark {
+  margin-left: 1px;
+  font-weight: 700;
+}
+
+.sheet-mark[data-class='inaccuracy'] {
+  color: var(--hold);
+}
+
+.sheet-mark[data-class='mistake'],
+.sheet-mark[data-class='blunder'] {
+  color: var(--flag);
+}
+
+.sheet-move[aria-current] .sheet-mark {
+  color: inherit;
+}
+
+.detail-verdict {
+  margin-top: var(--gap-1);
+  font-size: var(--step-0);
+}
+
+.detail-verdict strong {
+  margin-right: var(--gap-1);
+  font-stretch: 112%;
+}
+
+.detail-verdict[data-class='blunder'] strong,
+.detail-verdict[data-class='mistake'] strong {
+  color: var(--flag);
+}
+
+.detail-verdict[data-class='inaccuracy'] strong {
+  color: var(--hold);
+}
