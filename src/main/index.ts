@@ -65,6 +65,12 @@ function registerIpc(handlers: Handlers): void {
   }
 }
 
+// An end-to-end run keeps everything it remembers (the forms' last choices among it) in its
+// own throwaway folder, so it starts clean each time and never touches the real app's settings.
+if (process.env['AI_CHESS_E2E'] === '1' && process.env['AI_CHESS_DATA_DIR']) {
+  app.setPath('userData', join(process.env['AI_CHESS_DATA_DIR'], 'profile'))
+}
+
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.

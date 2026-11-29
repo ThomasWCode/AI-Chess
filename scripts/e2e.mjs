@@ -298,8 +298,8 @@ try {
     await page.getByRole('button', { name: 'Series', exact: true }).click()
     await page.getByRole('button', { name: 'New series' }).click()
     await page.getByRole('button', { name: 'Add a competitor' }).click()
-    if ((await page.locator('.series-seat').count()) !== 3)
-      throw new Error('a third competitor was not added')
+    // Waited for, since the form redraws a moment after the click.
+    await page.waitForFunction(() => document.querySelectorAll('.series-seat').length === 3)
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
 
