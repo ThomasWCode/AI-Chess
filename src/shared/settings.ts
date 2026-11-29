@@ -28,14 +28,22 @@ export interface AppSettings {
   analysisMs: number
   /** How long it keeps looking at the position on the board, in seconds; 0 not to. */
   longLookSeconds: number
+  /** Which sounds are made: none, only for what needs the admin, or for every move too. */
+  sounds: SoundLevel
+  /** Whether a notice is shown when the window is not in front and a game needs the admin. */
+  notices: boolean
 }
+
+export type SoundLevel = 'off' | 'wants' | 'all'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   claudeCommand: '',
   codexCommand: '',
   prices: [],
   analysisMs: 400,
-  longLookSeconds: 15
+  longLookSeconds: 15,
+  sounds: 'off',
+  notices: false
 }
 
 /** Everything the Settings screen shows. */
@@ -87,6 +95,8 @@ export function cleanSettings(raw: Partial<AppSettings> | null | undefined): App
         ? Math.round(analysisMs)
         : DEFAULT_SETTINGS.analysisMs,
     longLookSeconds:
-      longLook >= 0 && longLook <= 600 ? Math.round(longLook) : DEFAULT_SETTINGS.longLookSeconds
+      longLook >= 0 && longLook <= 600 ? Math.round(longLook) : DEFAULT_SETTINGS.longLookSeconds,
+    sounds: raw?.sounds === 'wants' || raw?.sounds === 'all' ? raw.sounds : 'off',
+    notices: raw?.notices === true
   }
 }

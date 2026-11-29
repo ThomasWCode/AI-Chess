@@ -13,6 +13,7 @@ import {
   INFO_LEVELS,
   isLlmRoute,
   moveNumberOf,
+  withSeatCommentary,
   type GameConfig,
   type InfoLevel,
   type Route,
@@ -44,7 +45,7 @@ function option(name: string): string | undefined {
   return at >= 0 ? args[at + 1] : undefined
 }
 
-const config: GameConfig = {
+const config: GameConfig = withSeatCommentary({
   white: parseSeat(option('white'), 'white'),
   black: parseSeat(option('black'), 'black'),
   openingMoves: option('opening')?.split(/\s+/).filter(Boolean),
@@ -52,7 +53,7 @@ const config: GameConfig = {
   commentary: args.includes('--commentary'),
   maxPlies: Number(option('max-plies') ?? DEFAULT_MAX_PLIES),
   stepMode: false
-}
+})
 
 const dataDir = resolve(option('data') ?? 'data')
 const store = new Store(dataDir)

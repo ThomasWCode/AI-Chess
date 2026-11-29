@@ -2,6 +2,7 @@
 
 import {
   competitorKey,
+  competitorOf,
   isLlmRoute,
   isRated,
   type Color,
@@ -126,7 +127,7 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
     if (game.termination) endings[game.termination] = (endings[game.termination] ?? 0) + 1
 
     const row = (color: Color): CompetitorStats => {
-      const seat = color === 'w' ? game.white : game.black
+      const seat = competitorOf(game, color)
       let found = table.get(seat.key)
       if (!found) {
         found = blank(seat.spec, seat.label)
@@ -257,6 +258,41 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
     games: finished,
     rated: ratedGames.length,
     endings
+  }
+}
+
+export interface RatingMove {
+  rating: number
+  deviation: number
+}
+
+/** What a game did to the ratings of the two who played it. */
+export interface RatingChange {
+  white: { before: RatingMove; after: RatingMove }
+  black: { before: RatingMove; after: RatingMove }
+}
+
+/**
+ * What a game did to the ratings: worked out with it and without it. Null for a game that does
+ * not count, or that a competitor played against itself.
+ */
+export function ratingChange(games: GameSnapshot[], id: string): RatingChange | null {
+  const game = games.find((g) => g.id === id)
+  if (!game || !isRated(game)) return null
+  const keys = { white: competitorOf(game, 'w').key, black: competitorOf(game, 'b').key }
+  if (keys.white === keys.black) return null
+  const after = computeStats(games)
+  const before = computeStats(games.filter((g) => g.id !== id))
+  const of = (report: StatsReport, key: string): RatingMove => {
+    const found = report.competitors.find((c) => c.key === key)
+    return found
+      ? { rating: found.rating, deviation: found.deviation }
+      : { rating: START_RATING.rating, deviation: START_RATING.deviation }
+  }
+  if (!after.competitors.some((c) => c.key === keys.white)) return null
+  return {
+    white: { before: of(before, keys.white), after: of(after, keys.white) },
+    black: { before: of(before, keys.black), after: of(after, keys.black) }
   }
 }
 

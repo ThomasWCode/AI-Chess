@@ -304,6 +304,36 @@ describe('admin controls', () => {
     expect(end.result).toBeUndefined()
   })
 
+  it('changes the rule for illegal answers, and settles the one that is waiting by it', async () => {
+    const { runner } = game(['Qh5', 'Qh6', 'e4'], [], { maxPlies: 1 })
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.setIllegalPolicy({ mode: 'auto', retries: 2 })
+    expect(runner.snapshot().illegalPolicy).toEqual({ mode: 'auto', retries: 2 })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0].san).toBe('e4')
+    expect(end.moves[0].attempts).toHaveLength(2)
+    expect(isRated(end)).toBe(true)
+  })
+
+  it('forfeits the answer that is waiting when the new rule allows no more', async () => {
+    const { runner } = game(['Qh5'], [])
+    void runner.run()
+    await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    runner.setIllegalPolicy({ mode: 'auto', retries: 0 })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end).toMatchObject({ result: '0-1', termination: 'illegal-move-forfeit' })
+  })
+
+  it('asks the admin again once told to', async () => {
+    const { runner } = game(['Qh5'], [], { illegalPolicy: { mode: 'auto', retries: 3 } })
+    runner.setIllegalPolicy({ mode: 'ask' })
+    void runner.run()
+    const asking = await until(runner, (s) => s.status === 'awaiting-illegal-decision')
+    expect(asking.pendingIllegal?.moveText).toBe('Qh5')
+    runner.abort()
+  })
+
   it('says when it will pause, and that can be called off', async () => {
     const { runner } = game([], [])
     void runner.run()
@@ -333,6 +363,99 @@ describe('admin controls', () => {
     expect(runner.takeBack()).toMatchObject({ ok: false })
     expect(runner.snapshot().moves).toHaveLength(1)
     runner.abort()
+  })
+})
+
+describe('slowing fast players down', () => {
+  /** A hold the test ends by hand, or that ends when it is cut short. */
+  function hold(): {
+    sleep: (ms: number, signal: AbortSignal) => Promise<void>
+    held: number[]
+    release: () => void
+  } {
+    const held: number[] = []
+    let let_go: () => void = () => undefined
+    return {
+      held,
+      release: () => let_go(),
+      sleep: (ms, signal) =>
+        new Promise((resolve, reject) => {
+          held.push(ms)
+          let_go = resolve
+          signal.addEventListener('abort', () => reject(new Error('cut short')), { once: true })
+        })
+    }
+  }
+
+  /** Whether a player has answered and its move is being held. */
+  const isHeld =
+    (player: ScriptedPlayer) =>
+    (s: GameSnapshot): boolean =>
+      s.status === 'running' && s.thinking === undefined && player.turns.length === 1
+
+  it('holds a move that came back too soon, and does not count it as thinking', async () => {
+    const pace = hold()
+    const { runner, white } = game(['e4'], [], { maxPlies: 1, minMoveMs: 800 }, pace)
+    void runner.run()
+    const holding = await until(runner, isHeld(white))
+    expect(holding.moves).toHaveLength(0)
+    expect(holding.thinking).toBeUndefined()
+    expect(pace.held[0]).toBeGreaterThan(700)
+    pace.release()
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0].san).toBe('e4')
+    expect(end.white.thinkingMs).toBe(7)
+  })
+
+  it('does not hold a person, or a move that took long enough', async () => {
+    const pace = hold()
+    let clock = 0
+    const { runner } = game(
+      [
+        () => {
+          clock += 900
+          return 'e4'
+        }
+      ],
+      [],
+      { maxPlies: 1, minMoveMs: 800 },
+      { ...pace, now: () => clock }
+    )
+    const end = await runner.run()
+    expect(end.moves).toHaveLength(1)
+    expect(pace.held).toEqual([])
+  })
+
+  it('plays the move at once and pauses when waiting is stopped', async () => {
+    const pace = hold()
+    const { runner, white } = game(['e4'], [], { minMoveMs: 800 }, pace)
+    void runner.run()
+    await until(runner, isHeld(white))
+    runner.cancelThinking()
+    const paused = await until(runner, (s) => s.status === 'paused')
+    expect(paused.moves.map((m) => m.san)).toEqual(['e4'])
+    expect(white.turns).toHaveLength(1)
+    runner.abort()
+  })
+
+  it('drops the move for one the admin makes, and still counts what it cost', async () => {
+    const pace = hold()
+    const { runner, white } = game(['e4'], [], { minMoveMs: 800, maxPlies: 1 }, pace)
+    void runner.run()
+    await until(runner, isHeld(white))
+    runner.forceMove({ from: 'd2', to: 'd4' })
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves[0]).toMatchObject({ san: 'd4', source: 'admin' })
+    expect(end.white.costUsd).toBeCloseTo(0.002)
+  })
+
+  it('ends with the game when it is stopped', async () => {
+    const pace = hold()
+    const { runner, white } = game(['e4'], [], { minMoveMs: 800 }, pace)
+    const running = runner.run()
+    await until(runner, isHeld(white))
+    runner.abort()
+    expect(await running).toMatchObject({ status: 'interrupted', moves: [] })
   })
 })
 

@@ -18,6 +18,7 @@ import {
   type GameSnapshot,
   type GameStatus,
   type IllegalDecision,
+  type IllegalPolicy,
   type MoveRecord,
   type PendingIllegal,
   type SeatState,
@@ -100,6 +101,7 @@ export class GameRunner {
 
   private paused = false
   private stepMode: boolean
+  private illegalPolicy: IllegalPolicy
   private steps = 0
   private wake: (() => void) | null = null
   private current: AbortController | null = null
@@ -123,6 +125,7 @@ export class GameRunner {
     this.startFen = config.startFen ?? START_FEN
     this.fen = this.startFen
     this.stepMode = config.stepMode
+    this.illegalPolicy = config.illegalPolicy
     this.seats = {
       w: this.newSeat(config.white),
       b: this.newSeat(config.black)
@@ -175,6 +178,7 @@ export class GameRunner {
       status: this.status,
       statusNote: this.statusNote,
       stepMode: this.stepMode,
+      illegalPolicy: this.illegalPolicy,
       pausing: (this.paused && this.status !== 'paused' && !this.over) || undefined,
       fen: this.fen,
       startFen: this.startFen,
@@ -310,9 +314,11 @@ export class GameRunner {
     try {
       for (let waits = 0; ; waits++) {
         try {
+          const asked = this.now()
           const answer = await player.requestMove(this.turnRequest(retry), controller.signal)
           // A player that takes no notice of the signal can still answer after being cut short.
-          return controller.signal.aborted ? null : answer
+          if (controller.signal.aborted) return null
+          return await this.paced(player, color, answer, asked, controller.signal)
         } catch (error) {
           if (controller.signal.aborted || isAbort(error)) return null
           if (!(error instanceof RateLimitError)) throw error
@@ -334,6 +340,38 @@ export class GameRunner {
       this.thinking = undefined
       this.resumesAt = undefined
     }
+  }
+
+  /**
+   * Holds a move that came back sooner than the game's pace. What cuts a request short cuts this
+   * short too: "stop waiting" plays the move and pauses after it, since the player has already
+   * given it; anything else drops it, and what it cost is counted all the same.
+   */
+  private async paced(
+    player: Player,
+    color: Color,
+    answer: PlayerAnswer,
+    asked: number,
+    signal: AbortSignal
+  ): Promise<PlayerAnswer | null> {
+    const left = (this.config.minMoveMs ?? 0) - (this.now() - asked)
+    if (left <= 0 || player instanceof HumanPlayer) return answer
+    // Nobody is thinking any more: the clock stops while the move is held.
+    this.thinking = undefined
+    this.changed()
+    try {
+      await this.sleep(left, signal)
+    } catch {
+      // Cut short: what is done about it is below.
+    }
+    if (!signal.aborted) return answer
+    if (this.interruption === 'cancel') {
+      this.interruption = null
+      this.paused = true
+      return answer
+    }
+    this.account(color, answer)
+    return null
   }
 
   private account(
@@ -418,11 +456,8 @@ export class GameRunner {
       const attemptNumber = attempts.length + 1
 
       let decision: IllegalDecision
-      if (this.config.illegalPolicy.mode === 'auto') {
-        decision =
-          attemptNumber > this.config.illegalPolicy.retries
-            ? { action: 'forfeit' }
-            : { action: 'retry' }
+      if (this.illegalPolicy.mode === 'auto') {
+        decision = this.byRule(this.illegalPolicy.retries, attemptNumber)
       } else {
         this.pendingIllegal = {
           color,
@@ -624,6 +659,20 @@ export class GameRunner {
     if (!this.decide) return false
     this.decide(decision)
     return true
+  }
+
+  private byRule(retries: number, attemptNumber: number): IllegalDecision {
+    return attemptNumber > retries ? { action: 'forfeit' } : { action: 'retry' }
+  }
+
+  /** Changes what is done about illegal answers; one that is waiting is settled by the new rule. */
+  setIllegalPolicy(policy: IllegalPolicy): void {
+    if (this.over) return
+    this.illegalPolicy = policy
+    if (policy.mode === 'auto' && this.decide && this.pendingIllegal) {
+      this.decide(this.byRule(policy.retries, this.pendingIllegal.attemptNumber))
+    }
+    this.changed()
   }
 
   /** Plays a move for the side to move, legal or not. */

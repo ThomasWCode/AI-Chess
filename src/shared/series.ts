@@ -1,6 +1,7 @@
 // A series: many games between two or more competitors, queued and played without watching.
 
 import {
+  asPlayed,
   competitorKey,
   competitorLabel,
   type GameResult,
@@ -16,12 +17,22 @@ export interface SeriesConfig {
   gamesPerPairing: number
   /** Illegal answers a model is allowed per turn before it forfeits. A series never stops to ask. */
   illegalRetries: number
+  /** Until 1.4.0, whether the models were asked for their reasoning. Each seat says so now. */
   commentary: boolean
   maxPlies: number
   /** The series pauses when its API spend reaches this many dollars. */
   budgetUsd?: number
   /** Openings the games start from, used in turn. Each pair plays every opening from both sides. */
   openings?: { name: string; moves: string[] }[]
+}
+
+/** A series' settings with each competitor saying for itself whether it is asked for its reasoning. */
+export function seriesWithSeatCommentary(config: SeriesConfig): SeriesConfig {
+  return {
+    ...config,
+    competitors: config.competitors.map((seat) => asPlayed(config, seat)),
+    commentary: false
+  }
 }
 
 export interface SeriesGame {

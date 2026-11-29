@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
+  competitorOf,
   isRated,
   type Color,
   type GameFlags,
@@ -27,7 +28,7 @@ import { toPgn } from '../core/pgn'
 
 // Raise this when the games or moves tables change shape. They are an index of the game files,
 // so they are simply dropped and filled again; settings and series are kept.
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -196,6 +197,8 @@ export class Store {
   }
 
   private index(game: GameSnapshot, stem: string, seriesId?: string): void {
+    const white = competitorOf(game, 'w')
+    const black = competitorOf(game, 'b')
     this.db.exec('BEGIN')
     try {
       this.db
@@ -220,10 +223,10 @@ export class Store {
           game.result ?? null,
           game.termination ?? null,
           isRated(game) ? 1 : 0,
-          game.white.key,
-          game.white.label,
-          game.black.key,
-          game.black.label,
+          white.key,
+          white.label,
+          black.key,
+          black.label,
           game.moves.length,
           game.config.openingName ?? null,
           game.white.costUsd + game.black.costUsd,

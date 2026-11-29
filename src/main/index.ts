@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, clipboard, dialog, shell, BrowserWindow, ipcMain, Notification } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -12,8 +12,9 @@ import {
   type AppSettings,
   type SettingsView
 } from '@shared/settings'
-import { computeStats } from '@shared/stats'
+import { computeStats, ratingChange } from '@shared/stats'
 import type { GameView } from '@shared/types'
+import { Attention, seriesProgress } from './attention'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
 import { playLine } from './core/rules'
@@ -41,6 +42,8 @@ function createWindow(): BrowserWindow {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
+      // A chime has to be heard by an admin who has not touched the window yet.
+      autoplayPolicy: 'no-user-gesture-required',
       // A window kept off the screen would otherwise have its animations frozen.
       backgroundThrottling: !process.env['AI_CHESS_HIDDEN']
     }
@@ -122,6 +125,32 @@ app.whenReady().then(() => {
     }
   }
   const send = (view: GameView): void => toWindows(channels.onGameUpdate, view)
+  // A script driving the app must not flash, ring or show anything on the person's screen.
+  const quiet = Boolean(process.env['AI_CHESS_HIDDEN']) || process.env['AI_CHESS_E2E'] === '1'
+  const windows = (): BrowserWindow[] =>
+    BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed())
+  const attention = new Attention({
+    inFront: () => quiet || windows().some((window) => window.isFocused()),
+    flash: (on) => windows().forEach((window) => window.flashFrame(on)),
+    title: (text) => windows().forEach((window) => window.setTitle(text)),
+    notices: () => settings.notices,
+    notify: (want) => {
+      if (!Notification.isSupported()) return
+      // The app's own sounds are a setting of their own, so the notice makes none.
+      const notice = new Notification({
+        title: `AI Chess: ${want.title}`,
+        body: want.body,
+        silent: true
+      })
+      notice.on('click', () => {
+        const [window] = windows()
+        if (window?.isMinimized()) window.restore()
+        window?.focus()
+      })
+      notice.show()
+    }
+  })
+  app.on('browser-window-focus', () => attention.seen())
   const engines = new EngineService(
     locateEngine(
       // Installed, the engine is beside the app's archive, never inside it: a program in
@@ -147,7 +176,10 @@ app.whenReady().then(() => {
     onUpdate: send,
     onFinished: (game, seriesId) => series.gameFinished(game, seriesId),
     onSpentAfterEnd: (game, seriesId) => series.gameCostChanged(game, seriesId),
-    onChange: (game, seriesId) => watch?.update(game, seriesId !== undefined),
+    onChange: (game, seriesId) => {
+      watch?.update(game, seriesId !== undefined)
+      attention.game(game, seriesId !== undefined)
+    },
     onRemoved: (id) => watch?.gone(id),
     judging: (id) => watch?.behind(id) ?? 0
   })
@@ -173,7 +205,12 @@ app.whenReady().then(() => {
     },
     startGame: (config, seriesId) => games.start(config, seriesId),
     abortGame: (id) => games.runner(id)?.abort(),
-    onUpdate: (state: SeriesState) => toWindows(channels.onSeriesUpdate, state)
+    onUpdate: (state: SeriesState) => {
+      toWindows(channels.onSeriesUpdate, state)
+      attention.seriesChanged(state)
+      const progress = seriesProgress(series.list())
+      if (!quiet) windows().forEach((window) => window.setProgressBar(progress))
+    }
   })
 
   registerIpc({
@@ -181,7 +218,8 @@ app.whenReady().then(() => {
       version: app.getVersion(),
       electron: process.versions.electron,
       node: process.versions.node,
-      dataDir
+      dataDir,
+      quiet
     }),
     getRouteStatus: async () => ({
       anthropicKey: hasKey('anthropic'),
@@ -239,6 +277,12 @@ app.whenReady().then(() => {
       return { ok: true }
     },
     getStats: async () => computeStats(store.allGames()),
+    getRatingChange: async (id) => {
+      // A game that has only just ended may not be in its file yet.
+      const live = games.runner(id)?.snapshot()
+      const kept = store.allGames().filter((game) => game.id !== id || !live)
+      return ratingChange(live ? [...kept, live] : kept, id)
+    },
     listSeries: async () => series.list(),
     estimateSeries: async (config) => series.estimate(config),
     startSeries: async (config) => series.start(config),
