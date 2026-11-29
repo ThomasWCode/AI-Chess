@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
-import { DEFAULT_SETTINGS, cleanSettings, effectivePrices } from './settings'
+import { DEFAULT_SETTINGS, cleanSettings, effectivePrices, reanalysisMs } from './settings'
 import { computeStats } from './stats'
 import { competitorKey, competitorLabel } from './types'
 import { playLine } from '../main/core/rules'
@@ -368,5 +368,15 @@ describe('an illegal answer that was let stand', () => {
       (c) => c.key === competitorKey(model('a'))
     )!
     expect(first).toMatchObject({ illegalAnswers: 2, thinkingMs: 1400, inputTokens: 300 })
+  })
+})
+
+describe('analysing a game again', () => {
+  it('always looks for longer than a move got while the game was played', () => {
+    expect(reanalysisMs(DEFAULT_SETTINGS.analysisMs)).toBe(1200)
+    expect(reanalysisMs(50)).toBe(1200)
+    for (const live of [400, 1200, 5000, 60_000]) {
+      expect(reanalysisMs(live)).toBeGreaterThan(live)
+    }
   })
 })

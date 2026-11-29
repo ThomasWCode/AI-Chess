@@ -276,3 +276,30 @@ describe('a move that draws the game by repetition', () => {
     expect(asADraw!.winLoss).toBeGreaterThan(40)
   })
 })
+
+describe('changing how long the engine looks', () => {
+  it('looks again at a position it only knows from a shorter look', async () => {
+    const limits: (number | undefined)[] = []
+    const searcher: Searcher = {
+      search: async (_fen, limit) => {
+        limits.push(limit.movetimeMs)
+        return { cp: 30, bestMove: 'e2e4', depth: 10 }
+      }
+    }
+    const analyst = new Analyst(async () => searcher, { movetimeMs: 100 })
+    const [e4] = movesOf(['e4'])
+    await analyst.judge(e4)
+    await analyst.judge(e4)
+    // Two positions, each asked about once.
+    expect(limits).toEqual([100, 100])
+
+    analyst.setMovetime(900)
+    await analyst.judge(e4)
+    expect(limits).toEqual([100, 100, 900, 900])
+
+    // What was found at the earlier setting is still known, if it is asked for again.
+    analyst.setMovetime(100)
+    await analyst.judge(e4)
+    expect(limits).toHaveLength(4)
+  })
+})

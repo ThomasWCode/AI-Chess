@@ -8,6 +8,7 @@ import type { SeriesState } from '@shared/series'
 import {
   cleanSettings,
   effectivePrices,
+  reanalysisMs,
   type AppSettings,
   type SettingsView
 } from '@shared/settings'
@@ -258,7 +259,9 @@ app.whenReady().then(() => {
     analyseGame: async (id) => {
       if (!engines.analyst) return { ok: false, error: 'No chess engine is installed.' }
       // Longer than the look each move gets while a game is being played.
-      return reanalyse({ games, store, judge: engines.analyst, send }, id, { movetimeMs: 1200 })
+      return reanalyse({ games, store, judge: engines.analyst, send }, id, {
+        movetimeMs: reanalysisMs(settings.analysisMs)
+      })
     }
   })
 

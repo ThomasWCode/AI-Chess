@@ -123,8 +123,8 @@ export function Settings(): React.JSX.Element {
             />{' '}
             milliseconds while a game is played
             <small>
-              Longer is surer and slower. &ldquo;Analyse again&rdquo; in the library always takes
-              longer than this.
+              Longer is surer and slower. &ldquo;Analyse again&rdquo; in the library takes three
+              times as long, and never less than 1.2 seconds.
             </small>
           </span>
         </label>

@@ -43,6 +43,14 @@ export interface SettingsView {
 }
 
 /** The prices in force: the admin's own first, then the built-in ones they have not replaced. */
+/**
+ * How long the engine looks at each position when a game is analysed again: three times the
+ * look a move gets while a game is played, and never less than 1.2 seconds.
+ */
+export function reanalysisMs(analysisMs: number): number {
+  return Math.max(1200, analysisMs * 3)
+}
+
 export function effectivePrices(own: PriceRow[], builtIn: PriceRow[]): PriceRow[] {
   return [...own, ...builtIn.filter((row) => !own.some((mine) => mine.model === row.model))]
 }
