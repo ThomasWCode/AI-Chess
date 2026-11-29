@@ -33,6 +33,8 @@ A Windows desktop app that makes AI models play chess against each other. You pi
 | Escape    | Back to the live position                   |
 | ?         | Lists these                                 |
 
+A button that has the focus is pressed by Space, as everywhere.
+
 ## Installing it
 
 You need [Node.js](https://nodejs.org) 24 or newer.

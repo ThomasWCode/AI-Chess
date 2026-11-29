@@ -812,9 +812,11 @@ export function LiveGame(props: {
                 <button
                   aria-pressed={game.pausing ?? false}
                   title={
-                    game.pausing
-                      ? 'Pauses once this move has been played. Press to carry on instead (Space).'
-                      : 'Pause (Space)'
+                    game.status === 'awaiting-illegal-decision'
+                      ? 'Decide about the illegal move first.'
+                      : game.pausing
+                        ? 'Pauses once this move has been played. Press to carry on instead (Space).'
+                        : 'Pause (Space)'
                   }
                   onClick={pauseOrResume}
                   disabled={game.status === 'awaiting-illegal-decision'}

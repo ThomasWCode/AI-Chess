@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 const KEYS: [string, string][] = [
   ['← →', 'One move back or forward'],
   ['Home, End', 'The start, the latest move'],
-  ['Space', 'Pause or resume'],
+  ['Space', 'Pause or resume, unless a button has the focus: then it presses that'],
   ['N', 'Play one move, while paused or in step mode'],
   ['E', 'Show or hide the engine’s view'],
   ['F', 'Turn the board round'],
