@@ -6,15 +6,19 @@
 }
 
 .game {
+  --side-min: 320px;
   /* The board is as big as the window allows, leaving room for the status line above and the
      controls below, and for the side column beside it. */
   /* 34px is the engine's bar and the gap beside it. */
   --board: max(
     280px,
-    min(calc(100vh - 190px), calc(100vw - 208px - 2 * var(--gap-5) - 360px - 34px - var(--gap-4)))
+    min(
+      calc(100vh - 200px),
+      calc(100vw - 208px - 2 * var(--gap-5) - var(--side-min) - 34px - var(--gap-4))
+    )
   );
   display: grid;
-  grid-template-columns: max-content minmax(320px, 1fr);
+  grid-template-columns: max-content minmax(var(--side-min), 1fr);
   grid-template-rows: auto var(--board) minmax(0, 1fr);
   grid-template-areas:
     'status status'
@@ -96,6 +100,19 @@
   background-color: rgb(20 35 43 / 30%);
 }
 
+/* Where a piece may go: a dot, or a ring round a piece that can be taken. */
+.board cg-board square.move-dest {
+  background: radial-gradient(circle, rgb(20 35 43 / 50%) 19%, transparent 20%);
+}
+
+.board cg-board square.oc.move-dest {
+  background: radial-gradient(circle, transparent 57%, rgb(20 35 43 / 45%) 58%);
+}
+
+.board cg-board square.move-dest:hover {
+  background: rgb(20 35 43 / 30%);
+}
+
 .board cg-board square.check {
   background: radial-gradient(
     ellipse at center,
@@ -138,11 +155,20 @@
 }
 
 .game-back-live {
-  display: block;
-  width: 100%;
-  margin-bottom: var(--gap-2);
-  border-color: var(--boxwood);
-  white-space: normal;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-1) var(--gap-2);
+  padding: var(--gap-1) var(--gap-2);
+  border: 1px solid var(--boxwood);
+  border-radius: var(--corner);
+  font-size: var(--step--1);
+}
+
+.game-back-live button {
+  padding: 2px 8px;
 }
 
 .game-forcing {
@@ -163,9 +189,16 @@
   flex-direction: column;
   gap: var(--gap-2);
   min-height: 0;
+  /* When even the folded plates leave too little room it scrolls, and never runs over what is
+     below it. The padding leaves room for the focus ring of what is at its edge. */
+  margin: -4px;
+  padding: 4px;
+  overflow: hidden auto;
+  container: side / size;
 }
 
 .plate {
+  flex: none;
   padding: var(--gap-3);
   border: 1px solid var(--rule);
   border-radius: var(--corner);
@@ -205,10 +238,29 @@
 }
 
 .plate-who h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gap-2);
+  font-size: var(--step-0);
+}
+
+.plate-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--step-0);
+}
+
+/* How much of the position the model is given: the thing being compared. */
+.plate-level {
+  flex: none;
+  max-width: 60%;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  font-weight: 400;
+  font-stretch: 92%;
 }
 
 .plate-who p {
@@ -216,10 +268,33 @@
 }
 
 .plate-who .plate-setup {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ink-soft);
+}
+
+/* In a short window a plate is one line. The rest of it is in its tooltip. */
+@container side (max-height: 460px) {
+  .plate {
+    padding: var(--gap-1) var(--gap-3);
+  }
+
+  .plate-who {
+    display: flex;
+    align-items: baseline;
+    gap: var(--gap-2);
+  }
+
+  .plate-who h2 {
+    min-width: 0;
+  }
+
+  .plate-who p {
+    flex: none;
+  }
+
+  .plate-who .plate-setup,
+  .plate-facts {
+    display: none;
+  }
 }
 
 .plate-clock {
@@ -343,6 +418,7 @@
 /* ---- an illegal move waiting for a decision ---- */
 
 .illegal {
+  flex: none;
   padding: var(--gap-3) var(--gap-4);
   border: 2px solid var(--flag);
   border-radius: var(--corner);
@@ -398,7 +474,74 @@
 
 .game-controls {
   grid-area: controls;
-  min-width: 0;
+  /* As wide as the board's column and no wider: the buttons wrap, and never widen the column. */
+  width: 0;
+  min-width: 100%;
+}
+
+.game-controls button {
+  padding: 5px 10px;
+  font-size: var(--step--1);
+}
+
+/* ---- a menu that opens above its button ---- */
+
+.menu {
+  position: relative;
+}
+
+.menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 100%;
+  padding: var(--gap-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 30%);
+}
+
+.menu-list button {
+  border-color: transparent;
+  text-align: left;
+}
+
+/* ---- the list of keys ---- */
+
+.keys {
+  min-width: 340px;
+  padding: var(--gap-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+  color: var(--ink);
+}
+
+.keys::backdrop {
+  background: rgb(16 24 28 / 60%);
+}
+
+.keys dl {
+  display: grid;
+  gap: var(--gap-2);
+  margin: var(--gap-4) 0;
+}
+
+.keys dl div {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  gap: var(--gap-3);
+}
+
+.keys dt {
+  font-weight: 620;
+}
+
+.keys dd {
+  margin: 0;
 }
 
 .controls-row {

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { barView, whyNoTakeBack } from '@shared/display'
 import {
-  START_FEN,
   colorName,
   isLlmRoute,
   gameAccuracy,
   seatDetail,
+  seatLevel,
+  seatRoute,
   seatTitle,
   moveNumberOf,
+  other,
   type Color,
   type GameAction,
   type GameSnapshot,
@@ -18,21 +21,35 @@ import {
 import { Board, type BoardArrow } from '../components/Board'
 import { ChatPanel } from '../components/Chat'
 import { EvalBar, EvalGraph, Verdict } from '../components/Eval'
+import { KeysDialog } from '../components/Keys'
+import { Menu } from '../components/Menu'
 import { useNow, useStored } from '../lib/hooks'
 import {
+  bentReason,
   classMark,
   clock,
   evalLabel,
-  count,
   duration,
   money,
   resultLine,
   scoreWord,
   seatCost,
+  tokens,
   unratedReason
 } from '../lib/format'
 
 type Act = (action: GameAction) => Promise<void>
+
+const STOPS_COUNTING = 'The game stops counting for ratings.'
+
+/** Whose turn a person is told it is: theirs, unless both seats are people. */
+function turnWords(game: GameSnapshot, color: Color): string {
+  const seat = color === 'w' ? game.white : game.black
+  const opponent = color === 'w' ? game.black : game.white
+  return seat.spec.route === 'human' && opponent.spec.route !== 'human'
+    ? 'Your move'
+    : `${colorName(color)} to move`
+}
 
 function SeatPlate(props: {
   color: Color
@@ -50,19 +67,55 @@ function SeatPlate(props: {
   const toMove = game.turn === color && game.status !== 'finished' && game.status !== 'interrupted'
   const cost = seatCost(seat)
   const won = (game.result === '1-0' && color === 'w') || (game.result === '0-1' && color === 'b')
+  const person = seat.spec.route === 'human'
+  const doing =
+    toMove && person
+      ? turnWords(game, color) === 'Your move'
+        ? ', your move'
+        : ', to move'
+      : thinking
+        ? ', thinking'
+        : toMove
+          ? ', to move'
+          : ''
+
+  const facts: { name: string; value: string; bad?: boolean }[] = []
+  if (cost) facts.push({ name: 'Cost', value: cost })
+  if (seat.usage) facts.push({ name: 'Tokens', value: tokens(seat.usage) })
+  if (props.accuracy !== undefined) {
+    facts.push({ name: 'Accuracy', value: `${Math.round(props.accuracy)}%` })
+  }
+  if (isLlmRoute(seat.spec.route)) {
+    facts.push({
+      name: 'Illegal answers',
+      value: String(seat.illegalAttempts),
+      bad: seat.illegalAttempts > 0
+    })
+  }
+  // In a short window the plate is one line, and this is where the rest of it goes.
+  const summary = [seatDetail(seat.spec), ...facts.map((fact) => `${fact.name}: ${fact.value}`)]
+    .filter(Boolean)
+    .join('\n')
 
   return (
-    <section className={`plate plate-${color}`} data-to-move={toMove || undefined}>
+    <section
+      className={`plate plate-${color}`}
+      data-to-move={toMove || undefined}
+      title={summary || undefined}
+    >
       <div className="plate-main">
         <span className="plate-side" aria-hidden="true" />
         <div className="plate-who">
-          <h2 title={seat.label}>{seatTitle(seat.spec)}</h2>
+          <h2 title={seat.label}>
+            <span className="plate-name">{seatTitle(seat.spec)}</span>
+            {seatLevel(seat.spec) && <span className="plate-level">{seatLevel(seat.spec)}</span>}
+          </h2>
           <p>
             {colorName(color)}
-            {thinking ? ', thinking' : toMove ? ', to move' : ''}
+            {doing}
             {won ? ', winner' : ''}
           </p>
-          {seatDetail(seat.spec) && <p className="plate-setup">{seatDetail(seat.spec)}</p>}
+          {seatRoute(seat.spec) && <p className="plate-setup">{seatRoute(seat.spec)}</p>}
         </div>
         <div className="plate-clock" title="Time spent thinking so far">
           {clock(elapsed)}
@@ -73,32 +126,16 @@ function SeatPlate(props: {
           </button>
         )}
       </div>
-      <dl className="plate-facts">
-        {cost && (
-          <div>
-            <dt>Cost</dt>
-            <dd>{cost}</dd>
-          </div>
-        )}
-        {seat.usage && (
-          <div>
-            <dt>Tokens</dt>
-            <dd>
-              {count(seat.usage.inputTokens)} in, {count(seat.usage.outputTokens)} out
-            </dd>
-          </div>
-        )}
-        {props.accuracy !== undefined && (
-          <div>
-            <dt>Accuracy</dt>
-            <dd>{Math.round(props.accuracy)}%</dd>
-          </div>
-        )}
-        <div>
-          <dt>Illegal answers</dt>
-          <dd data-bad={seat.illegalAttempts > 0 || undefined}>{seat.illegalAttempts}</dd>
-        </div>
-      </dl>
+      {facts.length > 0 && (
+        <dl className="plate-facts">
+          {facts.map((fact) => (
+            <div key={fact.name}>
+              <dt>{fact.name}</dt>
+              <dd data-bad={fact.bad || undefined}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </section>
   )
 }
@@ -111,10 +148,12 @@ function MoveSheet(props: {
   marks: boolean
 }): React.JSX.Element {
   const { moves, shown, onShow } = props
-  const end = useRef<HTMLTableRowElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+  const current = useRef<HTMLTableRowElement>(null)
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' })
-  }, [moves.length])
+    if (shown === 0) sheet.current?.scrollTo({ top: 0 })
+    else current.current?.scrollIntoView({ block: 'nearest' })
+  }, [shown, moves.length])
 
   if (!moves.length) return <p className="sheet-empty">No moves yet.</p>
 
@@ -160,11 +199,14 @@ function MoveSheet(props: {
   }
 
   return (
-    <div className="sheet" role="region" aria-label="Moves">
+    <div className="sheet" role="region" aria-label="Moves" ref={sheet}>
       <table>
         <tbody>
-          {rows.map((row, index) => (
-            <tr key={row.number} ref={index === rows.length - 1 ? end : undefined}>
+          {rows.map((row) => (
+            <tr
+              key={row.number}
+              ref={row.white?.ply === shown || row.black?.ply === shown ? current : undefined}
+            >
               <th scope="row">{row.number}</th>
               {cell(row.white)}
               {cell(row.black)}
@@ -186,8 +228,7 @@ function MoveDetail(props: {
   const facts: string[] = []
   if (move.durationMs !== undefined && move.source === 'player')
     facts.push(duration(move.durationMs))
-  if (move.usage)
-    facts.push(`${count(move.usage.inputTokens)} tokens in, ${count(move.usage.outputTokens)} out`)
+  if (move.usage) facts.push(`tokens ${tokens(move.usage)}`)
   if (move.costUsd) facts.push(money(move.costUsd))
 
   return (
@@ -215,6 +256,18 @@ function MoveDetail(props: {
               <li key={index}>
                 {attempt.moveText || 'No move in the reply'}
                 {attempt.outcome === 'played-anyway' ? ' (let stand)' : ''}
+                {attempt.reasoningSummary && (
+                  <details>
+                    <summary>Summary of its thinking</summary>
+                    <pre>{attempt.reasoningSummary}</pre>
+                  </details>
+                )}
+                {attempt.rawReply && attempt.rawReply.trim() !== `MOVE: ${attempt.moveText}` && (
+                  <details>
+                    <summary>Its full reply</summary>
+                    <pre>{attempt.rawReply}</pre>
+                  </details>
+                )}
               </li>
             ))}
           </ol>
@@ -261,6 +314,12 @@ function IllegalPanel(props: {
           ? ` This is its illegal answer number ${pending.attemptNumber} this turn.`
           : ''}
       </p>
+      {pending.reasoningSummary && (
+        <details>
+          <summary>Summary of its thinking</summary>
+          <pre>{pending.reasoningSummary}</pre>
+        </details>
+      )}
       {pending.rawReply && pending.rawReply.trim() !== pending.moveText && (
         <details>
           <summary>Its full reply</summary>
@@ -284,14 +343,16 @@ function IllegalPanel(props: {
             disabled={!reading}
             title={
               reading
-                ? undefined
+                ? STOPS_COUNTING
                 : 'The app cannot tell which piece to move. Move it by hand instead.'
             }
             onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'play' } })}
           >
             Play it anyway
           </button>
-          <button onClick={() => props.setByHand(true)}>Move it by hand</button>
+          <button title={STOPS_COUNTING} onClick={() => props.setByHand(true)}>
+            Move it by hand
+          </button>
           <button
             className="danger"
             onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'forfeit' } })}
@@ -308,10 +369,12 @@ function statusLine(game: GameSnapshot, now: number): string {
   switch (game.status) {
     case 'ready':
       return 'Starting'
-    case 'running':
-      return game.thinking
+    case 'running': {
+      const seat = game.turn === 'w' ? game.white : game.black
+      return game.thinking && seat.spec.route !== 'human'
         ? `${colorName(game.thinking.color)} is thinking`
-        : `${colorName(game.turn)} to move`
+        : turnWords(game, game.turn)
+    }
     case 'paused':
       return game.statusNote ?? 'Paused'
     case 'awaiting-illegal-decision':
@@ -345,7 +408,8 @@ export function LiveGame(props: {
   // to the move count it was switched on at, moving by hand to one illegal answer.
   const [forcingAt, setForcingAt] = useState<number | null>(null)
   const [byHandFor, setByHandFor] = useState<string | null>(null)
-  const [deciding, setDeciding] = useState(false)
+  const [flipped, setFlipped] = useState(false)
+  const [showKeys, setShowKeys] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [showEval, setShowEval] = useStored('show-eval', true)
   const [playing, setPlaying] = useState(false)
@@ -403,23 +467,22 @@ export function LiveGame(props: {
     else void act({ type: 'human-move', move: made })
   }
 
-  const bottom: Color =
+  const usualBottom: Color =
     game.black.spec.route === 'human' && game.white.spec.route !== 'human' ? 'b' : 'w'
-  const top: Color = bottom === 'w' ? 'b' : 'w'
-  const unrated = over ? unratedReason(game) : null
+  const bottom: Color = flipped ? other(usualBottom) : usualBottom
+  const top: Color = other(bottom)
+  const unrated = over ? unratedReason(game) : bentReason(game)
+  const noTakeBack = whyNoTakeBack(game)
+  const hasModel = isLlmRoute(game.white.spec.route) || isLlmRoute(game.black.spec.route)
 
   // Only a model can be talked to, and only while its game is still in the app's memory:
   // one taken out of the library has no conversation left to continue.
   const talkable = (color: Color): boolean =>
     props.context === 'play' && isLlmRoute((color === 'w' ? game.white : game.black).spec.route)
 
-  const hasEval = game.moves.some((m) => m.eval)
-  // Before any move the bar shows the game as level, which is true of the usual starting
-  // position. A game set up from some other position may be won or lost before it begins,
-  // and the engine's view of that position is not kept, so there the bar shows nothing.
-  const startWin = ply === 0 && hasEval && game.startFen === START_FEN ? 50 : undefined
+  // A game no engine has looked at, on a computer without one, has nothing to wait for.
+  const bar = props.engine || game.moves.some((m) => m.eval) ? barView(game, ply) : undefined
   const accuracy = showEval ? gameAccuracy(game.moves) : { w: undefined, b: undefined }
-  const shownEval = showEval ? move?.eval : undefined
 
   const go = (to: number): void => {
     const target = Math.max(0, Math.min(latest, to))
@@ -439,22 +502,75 @@ export function LiveGame(props: {
     return () => clearInterval(timer)
   }, [playing, latest])
 
-  // The arrow keys step through the moves, as long as nothing is being typed.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      const target = event.target as HTMLElement | null
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      event.preventDefault()
+  const pauseOrResume = (): void => {
+    if (over || game.status === 'awaiting-illegal-decision') return
+    if (game.status === 'paused') void (game.stepMode ? playOn() : act({ type: 'resume' }))
+    else void act({ type: game.pausing ? 'resume' : 'pause' })
+  }
+
+  // The game's keys, as long as nothing is being typed and nothing is open over the game.
+  const onKey = (event: KeyboardEvent): void => {
+    const target = event.target as HTMLElement | null
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    if (document.querySelector('dialog[open]')) return
+    const stepBy = (by: number): void =>
       setShown((current) => {
-        const at = current ?? latest
-        const next = Math.max(0, Math.min(latest, at + (event.key === 'ArrowLeft' ? -1 : 1)))
+        const next = Math.max(0, Math.min(latest, (current ?? latest) + by))
         return next === latest && !over ? null : next
       })
+    switch (event.key) {
+      case 'ArrowLeft':
+        stepBy(-1)
+        break
+      case 'ArrowRight':
+        stepBy(1)
+        break
+      case 'Home':
+        go(0)
+        break
+      case 'End':
+        go(latest)
+        break
+      case ' ':
+        // Space on a button presses it, as it does everywhere.
+        if (target?.closest('button, summary, a')) return
+        // A key held down repeats, and a game must not be paused and resumed ten times a second.
+        if (!event.repeat) pauseOrResume()
+        break
+      case 'n':
+      case 'N':
+        if (game.status !== 'paused' || event.repeat) return
+        void act({ type: 'step' })
+        break
+      case 'e':
+      case 'E':
+        setShowEval((was) => !was)
+        break
+      case 'f':
+      case 'F':
+        setFlipped((was) => !was)
+        break
+      case 'Escape':
+        if (!over) setShown(null)
+        break
+      case '?':
+        setShowKeys(true)
+        break
+      default:
+        return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [latest, over])
+    event.preventDefault()
+  }
+  const keyHandler = useRef(onKey)
+  useEffect(() => {
+    keyHandler.current = onKey
+  })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent): void => keyHandler.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   const library = async (
     what: string,
@@ -483,8 +599,9 @@ export function LiveGame(props: {
       <div className="game-board" data-eval={showEval || undefined}>
         {showEval && (
           <EvalBar
-            win={shownEval?.win ?? startWin}
-            label={shownEval ? evalLabel(shownEval) : '0.0'}
+            win={bar?.eval.win}
+            label={bar ? evalLabel(bar.eval) : ''}
+            held={bar?.held}
             whiteAtBottom={bottom === 'w'}
           />
         )}
@@ -513,6 +630,17 @@ export function LiveGame(props: {
         {talkingTo && (
           <ChatPanel game={game} color={talkingTo} onClose={() => setTalkingTo(null)} />
         )}
+        {!atLatest && !over && (
+          <div className="game-back-live">
+            <p>
+              {move ? `Looking at move ${moveNumberOf(move)}.` : 'Looking at the start.'}{' '}
+              {latest - ply} newer.
+            </p>
+            <button title="Back to the live position (Escape)" onClick={() => go(latest)}>
+              Back to the live position
+            </button>
+          </div>
+        )}
         {!talkingTo && <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />}
         {!talkingTo && showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
         <div
@@ -526,7 +654,7 @@ export function LiveGame(props: {
             onClick={() => go(0)}
             disabled={ply === 0}
             aria-label="Start"
-            title="To the start"
+            title="To the start (Home)"
           >
             «
           </button>
@@ -550,7 +678,7 @@ export function LiveGame(props: {
             onClick={() => go(latest)}
             disabled={ply >= latest}
             aria-label="End"
-            title="To the latest move"
+            title="To the latest move (End)"
           >
             »
           </button>
@@ -568,10 +696,13 @@ export function LiveGame(props: {
           <span className="controls-gap" />
           <button
             aria-pressed={showEval}
-            title="Show or hide what the engine thinks"
+            title="Show or hide what the engine thinks (E)"
             onClick={() => setShowEval(!showEval)}
           >
             Engine
+          </button>
+          <button aria-label="Keys" title="The keys (?)" onClick={() => setShowKeys(true)}>
+            ?
           </button>
         </div>
         <SeatPlate
@@ -648,26 +779,44 @@ export function LiveGame(props: {
             {game.status === 'paused' ? (
               game.stepMode ? (
                 <>
-                  <button className="primary" onClick={() => act({ type: 'step' })}>
+                  <button
+                    className="primary"
+                    title="Play one move (N)"
+                    onClick={() => act({ type: 'step' })}
+                  >
                     Play one move
                   </button>
-                  <button onClick={playOn}>Play on without stopping</button>
+                  <button title="Play on without stopping (Space)" onClick={playOn}>
+                    Play on without stopping
+                  </button>
                 </>
               ) : (
                 <>
-                  <button className="primary" onClick={() => act({ type: 'resume' })}>
+                  <button
+                    className="primary"
+                    title="Resume (Space)"
+                    onClick={() => act({ type: 'resume' })}
+                  >
                     Resume
                   </button>
-                  <button onClick={() => act({ type: 'step' })}>Play one move</button>
+                  <button title="Play one move (N)" onClick={() => act({ type: 'step' })}>
+                    Play one move
+                  </button>
                 </>
               )
             ) : (
               <>
                 <button
-                  onClick={() => act({ type: 'pause' })}
+                  aria-pressed={game.pausing ?? false}
+                  title={
+                    game.pausing
+                      ? 'Pauses once this move has been played. Press to carry on instead (Space).'
+                      : 'Pause (Space)'
+                  }
+                  onClick={pauseOrResume}
                   disabled={game.status === 'awaiting-illegal-decision'}
                 >
-                  Pause
+                  {game.pausing ? 'Pausing…' : 'Pause'}
                 </button>
                 <button
                   aria-pressed={game.stepMode}
@@ -678,42 +827,55 @@ export function LiveGame(props: {
                 </button>
               </>
             )}
-            {game.thinking && (
-              <button
-                onClick={() => act({ type: 'cancel-thinking' })}
-                title="Stop waiting for this move and pause. It is asked for again when you resume."
-              >
-                Stop waiting
-              </button>
-            )}
+            <button
+              disabled={!game.thinking}
+              onClick={() => act({ type: 'cancel-thinking' })}
+              title="Stop waiting for this move and pause. It is asked for again when you resume."
+            >
+              Stop waiting
+            </button>
             <button
               aria-pressed={forcing}
               disabled={game.status === 'awaiting-illegal-decision'}
+              title={STOPS_COUNTING}
               onClick={() => setForcing(!forcing)}
             >
               {forcing ? 'Cancel the move' : `Move for ${colorName(game.turn)}`}
             </button>
-            <button onClick={() => act({ type: 'take-back' })} disabled={!game.moves.length}>
+            <button
+              disabled={noTakeBack !== null}
+              title={noTakeBack ?? STOPS_COUNTING}
+              onClick={() => act({ type: 'take-back' })}
+            >
               Take back
             </button>
             <span className="controls-gap" />
-            {deciding ? (
-              <>
-                <button onClick={() => act({ type: 'adjudicate', result: '1-0' })}>
-                  White wins
-                </button>
-                <button onClick={() => act({ type: 'adjudicate', result: '1/2-1/2' })}>Draw</button>
-                <button onClick={() => act({ type: 'adjudicate', result: '0-1' })}>
-                  Black wins
-                </button>
-                <button className="danger" onClick={() => act({ type: 'abort' })}>
-                  No result
-                </button>
-                <button onClick={() => setDeciding(false)}>Keep playing</button>
-              </>
-            ) : (
-              <button onClick={() => setDeciding(true)}>End the game…</button>
-            )}
+            <Menu
+              label="End the game…"
+              items={[
+                {
+                  label: 'White wins',
+                  title: STOPS_COUNTING,
+                  onChoose: () => act({ type: 'adjudicate', result: '1-0' })
+                },
+                {
+                  label: 'Draw',
+                  title: STOPS_COUNTING,
+                  onChoose: () => act({ type: 'adjudicate', result: '1/2-1/2' })
+                },
+                {
+                  label: 'Black wins',
+                  title: STOPS_COUNTING,
+                  onChoose: () => act({ type: 'adjudicate', result: '0-1' })
+                },
+                {
+                  label: 'No result',
+                  title: STOPS_COUNTING,
+                  danger: true,
+                  onChoose: () => act({ type: 'abort' })
+                }
+              ]}
+            />
           </div>
         )}
       </footer>
@@ -722,9 +884,12 @@ export function LiveGame(props: {
         {move ? (
           <MoveDetail move={move} game={game} verdict={showEval} />
         ) : (
-          <p className="sheet-empty">Choose a move to see what the model wrote.</p>
+          <p className="sheet-empty">
+            {hasModel ? 'Choose a move to see what the model wrote.' : 'Choose a move to see it.'}
+          </p>
         )}
       </div>
+      {showKeys && <KeysDialog onClose={() => setShowKeys(false)} />}
     </div>
   )
 }

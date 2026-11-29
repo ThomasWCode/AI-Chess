@@ -1,11 +1,94 @@
 import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
+import { barView, evalGraph } from './display'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
 import { DEFAULT_SETTINGS, cleanSettings, effectivePrices, reanalysisMs } from './settings'
 import { computeStats } from './stats'
 import { competitorKey, competitorLabel } from './types'
 import { playLine } from '../main/core/rules'
+
+/** A move as the graph and the bar see it: judged when a winning chance is given. */
+const judged = (ply: number, win?: number, over: Partial<MoveRecord> = {}): MoveRecord => ({
+  ply,
+  color: ply % 2 ? 'w' : 'b',
+  san: 'Nf3',
+  uci: 'g1f3',
+  fenBefore: START_FEN,
+  fenAfter: START_FEN,
+  legal: true,
+  source: 'player',
+  attempts: [],
+  ...(win === undefined ? {} : { eval: { win } }),
+  ...over
+})
+
+describe('the graph of the engine’s view', () => {
+  it('has nothing in it before any move is judged', () => {
+    expect(evalGraph([], 100, 40)).toEqual({ points: [], runs: [] })
+    expect(evalGraph([judged(1), judged(2)], 100, 40)).toEqual({ points: [], runs: [] })
+  })
+
+  it('ends under the last judged move, not at the far corner', () => {
+    const { runs } = evalGraph(
+      [judged(1, 50), judged(2, 75), judged(3), judged(4), judged(5)],
+      100,
+      40
+    )
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ from: 0, to: 25 })
+    expect(runs[0].area).toBe('0.00,40.00 0.00,20.00 25.00,10.00 25.00,40.00')
+  })
+
+  it('starts where the judging starts, and leaves a gap where it has one', () => {
+    const { runs, points } = evalGraph(
+      [judged(1), judged(2, 50), judged(3, 50), judged(4), judged(5, 50), judged(6, 50)],
+      100,
+      40
+    )
+    expect(points.map((p) => p.ply)).toEqual([2, 3, 5, 6])
+    expect(runs.map((r) => [r.from, r.to])).toEqual([
+      [20, 40],
+      [80, 100]
+    ])
+  })
+
+  it('gives a lone judged move some width, inside the graph', () => {
+    const { runs } = evalGraph([judged(1), judged(2, 50), judged(3)], 100, 40)
+    expect(runs).toEqual([expect.objectContaining({ from: 25, to: 75 })])
+    const only = evalGraph([judged(1, 50)], 100, 40)
+    expect(only.points[0].x).toBe(0)
+    expect(only.runs[0]).toMatchObject({ from: 0, to: 50 })
+  })
+})
+
+describe('the engine’s bar', () => {
+  const game = (moves: MoveRecord[], startFen = START_FEN): Parameters<typeof barView>[0] => ({
+    moves,
+    startFen
+  })
+
+  it('shows the move on show when that has been judged', () => {
+    expect(barView(game([judged(1, 60)]), 1)).toEqual({ eval: { win: 60 }, held: false })
+  })
+
+  it('holds the last figure while the move on show waits', () => {
+    const moves = [judged(1, 60), judged(2), judged(3)]
+    expect(barView(game(moves), 3)).toEqual({ eval: { win: 60 }, held: true })
+  })
+
+  it('starts level from the usual position, and shows nothing from one of its own', () => {
+    expect(barView(game([]), 0)).toMatchObject({ eval: { win: 50 }, held: false })
+    expect(barView(game([judged(1)]), 1)).toMatchObject({ eval: { win: 50 }, held: true })
+    expect(barView(game([judged(1)], '8/8/4k3/8/8/4K3/4P3/8 w - - 0 1'), 1)).toBeUndefined()
+  })
+
+  it('shows nothing after an illegal move it could not judge', () => {
+    const moves = [judged(1, 60), judged(2, undefined, { legal: false }), judged(3)]
+    expect(barView(game(moves), 2)).toBeUndefined()
+    expect(barView(game(moves), 3)).toBeUndefined()
+  })
+})
 
 describe('the openings', () => {
   it('are all lines the rules allow', () => {

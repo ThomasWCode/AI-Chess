@@ -24,6 +24,7 @@ import {
   type SquareMove,
   type Termination
 } from '@shared/types'
+import { whyNoTakeBack } from '@shared/display'
 import { forceMove, longNotation } from './board'
 import { legalMoves, playLine, positionStatus, repetitionKey, tryMove, turnOf } from './rules'
 import { readAsSquares } from './reading'
@@ -174,6 +175,7 @@ export class GameRunner {
       status: this.status,
       statusNote: this.statusNote,
       stepMode: this.stepMode,
+      pausing: (this.paused && this.status !== 'paused' && !this.over) || undefined,
       fen: this.fen,
       startFen: this.startFen,
       turn: this.turn,
@@ -407,6 +409,7 @@ export class GameRunner {
         moveText: answer.moveText,
         reason: answer.moveText ? 'not-legal' : 'no-move-found',
         rawReply: answer.rawReply,
+        reasoningSummary: answer.reasoningSummary,
         durationMs: answer.durationMs,
         usage: answer.usage,
         costUsd: answer.costUsd,
@@ -426,6 +429,7 @@ export class GameRunner {
           moveText: attempt.moveText,
           reason: attempt.reason,
           rawReply: attempt.rawReply,
+          reasoningSummary: attempt.reasoningSummary,
           reading: attempt.moveText
             ? (readAsSquares(this.fen, attempt.moveText) ?? undefined)
             : undefined,
@@ -588,6 +592,7 @@ export class GameRunner {
     this.paused = false
     this.wake?.()
     this.wake = null
+    this.changed()
   }
 
   setStepMode(on: boolean): void {
@@ -663,18 +668,14 @@ export class GameRunner {
    * already holds the move and cannot be rewound.
    */
   takeBack(): { ok: true } | { ok: false; why: string } {
-    if (this.over) return { ok: false, why: 'The game is over.' }
     const last = this.moves[this.moves.length - 1]
-    if (!last || last.source === 'opening')
-      return { ok: false, why: 'There is no move to take back.' }
-    for (const seat of [this.seats.w, this.seats.b]) {
-      if (isLlmRoute(seat.spec.route) && (seat.spec.infoLevel ?? 'board') === 'blind') {
-        return {
-          ok: false,
-          why: `${seat.label} plays blind, so its memory of the move cannot be undone.`
-        }
-      }
-    }
+    const why = whyNoTakeBack({
+      status: this.status,
+      moves: this.moves,
+      white: this.seats.w,
+      black: this.seats.b
+    })
+    if (why) return { ok: false, why }
     const key = repetitionKey(this.fen)
     this.seen.set(key, Math.max(0, (this.seen.get(key) ?? 1) - 1))
     this.moves.pop()

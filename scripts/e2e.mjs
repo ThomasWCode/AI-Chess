@@ -21,8 +21,9 @@ const env = {
 // A parent Electron (an editor, say) can leave this set, and it would make the app run as plain Node.
 delete env.ELECTRON_RUN_AS_NODE
 
-// A Linux runner does not give Electron's sandbox the permissions it wants.
-const app = await electron.launch({ args: process.env.CI ? ['--no-sandbox', '.'] : ['.'], env })
+// A Linux runner does not give Electron's sandbox the permissions it wants, and has no graphics card.
+const runner = process.env.CI ? ['--no-sandbox', '--disable-gpu'] : []
+const app = await electron.launch({ args: [...runner, '.'], env })
 const page = await app.firstWindow()
 await page.waitForSelector('.shell')
 await page.setViewportSize({ width: 1280, height: 860 })
@@ -40,7 +41,10 @@ async function check(name, test) {
   }
   if (shots) {
     const file = `${String(step).padStart(2, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`
-    await page.screenshot({ path: join(shots, file) })
+    // A picture that cannot be taken is no reason to stop checking.
+    await page.screenshot({ path: join(shots, file) }).catch((error) => {
+      console.log(`     no picture: ${String(error.message ?? error).split('\n')[0]}`)
+    })
   }
 }
 
@@ -63,6 +67,35 @@ const start = (config) =>
     config
   )
 const text = (selector) => page.locator(selector).first().innerText()
+
+/** Ends the game being played, with one of the choices in its menu. */
+async function endGame(choice) {
+  await page.getByRole('button', { name: 'End the game…' }).click()
+  await page.getByRole('menuitem', { name: choice }).click()
+}
+
+/** Fails unless the whole of the game screen is inside the window, whatever is open on it. */
+async function checkFits(when) {
+  const problem = await page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect()
+    const side = box('.game-side')
+    if (side.right > innerWidth) return `the side column ends at ${side.right} of ${innerWidth}`
+    const main = document.querySelector('.page')
+    if (main.scrollWidth > main.clientWidth) return 'the page can be scrolled sideways'
+    const plates = [...document.querySelectorAll('.plate')].map((p) => p.getBoundingClientRect())
+    const low = Math.max(...plates.map((plate) => plate.bottom))
+    const detail = box('.game-detail')
+    if (Math.min(low, side.bottom) > detail.top) return 'the lower plate runs over the detail'
+    for (const button of document.querySelectorAll('.game-controls button')) {
+      const b = button.getBoundingClientRect()
+      if (b.right > innerWidth || b.bottom > innerHeight || b.left < 0 || b.top < 0) {
+        return `the button "${button.textContent}" is outside the window`
+      }
+    }
+    return null
+  })
+  if (problem) throw new Error(`${when}: ${problem}`)
+}
 
 /** Clicks a square of the board, with White at the bottom. */
 async function clickSquare(square) {
@@ -204,14 +237,89 @@ try {
     await page.getByRole('button', { name: 'Pause' }).waitFor()
   })
 
+  await check('a game that has stopped counting says so while it is played', async () => {
+    if (!(await text('.game-status')).includes('Does not count for ratings')) {
+      throw new Error('it is not said until the game is over')
+    }
+  })
+
+  await check('the keys step, pause, flip the board and list themselves', async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('.game-status-line').click()
+    await page.keyboard.press(' ')
+    await page.getByRole('button', { name: 'Resume' }).waitFor()
+    await page.keyboard.press('Home')
+    if ((await page.locator('.sheet-move[aria-current]').count()) !== 0) {
+      throw new Error('Home did not go to the start')
+    }
+    await page.getByText('Looking at the start.').waitFor()
+    await page.keyboard.press('ArrowRight')
+    await page.getByText('Looking at move 1.').waitFor()
+    await page.keyboard.press('Escape')
+    if ((await page.locator('.game-back-live').count()) !== 0) {
+      throw new Error('Escape did not go back to the live position')
+    }
+    const top = await text('.plate')
+    await page.keyboard.press('f')
+    if ((await text('.plate')) === top) throw new Error('F did not turn the board round')
+    await page.keyboard.press('f')
+    await page.keyboard.press('e')
+    if ((await page.locator('.evalbar').count()) !== 0) throw new Error('E did not hide the bar')
+    await page.keyboard.press('e')
+    const before = await page.locator('.sheet-move').count()
+    await page.keyboard.press('n')
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('.sheet-move').length === n + 1,
+      before
+    )
+    await page.keyboard.press('?')
+    await page.getByRole('heading', { name: 'Keys' }).waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+  })
+
   await check('the admin can end the game with a result', async () => {
-    await page.getByRole('button', { name: 'End the game…' }).click()
-    await page.getByRole('button', { name: 'White wins' }).click()
+    const menu = page.getByRole('button', { name: 'End the game…' })
+    await menu.click()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Escape')
+    if ((await page.getByRole('menu').count()) !== 0) throw new Error('Escape left the menu open')
+    if (!(await menu.evaluate((button) => button === document.activeElement))) {
+      throw new Error('the focus did not go back to the button')
+    }
+    await endGame('White wins')
     await page.getByRole('button', { name: 'New game' }).waitFor()
     if (!(await text('.game-status')).includes('Does not count for ratings')) {
       throw new Error('the game is not marked as not counting')
     }
   })
+
+  // A game in which a model thinks for as long as it is left to.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const waiting = await start({ white: scripted('wait'), black: scripted('wait') })
+  if (!waiting.ok) throw new Error(`the waiting game did not start: ${waiting.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('the game screen fits its window at every size, with its menu open too', async () => {
+    for (const [width, height] of [
+      [980, 640],
+      [1100, 700],
+      [1280, 720],
+      [1366, 768],
+      [1280, 860]
+    ]) {
+      await page.setViewportSize({ width, height })
+      await page.waitForTimeout(150)
+      await checkFits(`${width} by ${height}`)
+      await page.getByRole('button', { name: 'End the game…' }).click()
+      await checkFits(`${width} by ${height} with the menu open`)
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Move for White' }).click()
+      await checkFits(`${width} by ${height} while moving a piece`)
+      await page.getByRole('button', { name: 'Cancel the move' }).click()
+    }
+  })
+  await endGame('No result')
 
   // A fourth game: a person plays White against the random mover.
   await page.getByRole('button', { name: 'New game' }).click()
@@ -231,7 +339,17 @@ try {
     await page.waitForTimeout(300)
     if ((await page.locator('.sheet-move').count()) !== 0)
       throw new Error('an illegal move was accepted')
+    if ((await text('.game-status-line')) !== 'Your move') {
+      throw new Error('a person is not told that it is their move')
+    }
     await clickSquare('e2')
+    await page.waitForFunction(() => {
+      const squares = [...document.querySelectorAll('.board square.move-dest')]
+      return (
+        squares.length === 2 &&
+        squares.every((square) => getComputedStyle(square).backgroundImage !== 'none')
+      )
+    })
     await clickSquare('e4')
     await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
     if ((await text('.sheet-move')) !== 'e4') throw new Error('the move is not on the sheet')
@@ -243,7 +361,7 @@ try {
     await page.getByRole('button', { name: 'Library', exact: true }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 4) throw new Error(`expected four games in the library, found ${rows}`)
+    if (rows !== 5) throw new Error(`expected five games in the library, found ${rows}`)
     await page.locator('.library-table tbody tr').first().click()
     await page.getByRole('button', { name: 'Back to the library' }).waitFor()
     if ((await page.locator('.sheet-move').count()) !== 2)
@@ -255,7 +373,7 @@ try {
     await page.getByRole('button', { name: 'Delete this game for good' }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 3) throw new Error(`expected three games left, found ${rows}`)
+    if (rows !== 4) throw new Error(`expected four games left, found ${rows}`)
   })
 
   // A series: two competitors, two games, played without anyone watching.
@@ -344,8 +462,7 @@ try {
     await page.waitForFunction(
       () => document.querySelectorAll('.board piece:not(.ghost)').length === 3
     )
-    await page.getByRole('button', { name: 'End the game…' }).click()
-    await page.getByRole('button', { name: 'No result' }).click()
+    await endGame('No result')
     await page.getByRole('button', { name: 'New game' }).click()
   })
 
@@ -358,8 +475,7 @@ try {
     await page.waitForFunction(
       () => document.querySelectorAll('.sheet-move[data-opening]').length === 8
     )
-    await page.getByRole('button', { name: 'End the game…' }).click()
-    await page.getByRole('button', { name: 'No result' }).click()
+    await endGame('No result')
     await page.getByRole('button', { name: 'New game' }).click()
     // Left as it was found, for whatever runs next.
     await page.getByRole('radio', { name: /The usual starting position/ }).check()

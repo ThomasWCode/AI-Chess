@@ -1,3 +1,4 @@
+import { evalGraph, graphX } from '@shared/display'
 import type { MoveRecord } from '@shared/types'
 import { evalLabel } from '../lib/format'
 
@@ -6,6 +7,8 @@ export function EvalBar(props: {
   /** White's chance of winning, 0 to 100; undefined when the engine has not looked yet. */
   win: number | undefined
   label: string
+  /** Whether it is an earlier figure, kept until the engine has looked at this position. */
+  held?: boolean
   /** Which side sits at the bottom of the board. */
   whiteAtBottom: boolean
 }): React.JSX.Element {
@@ -16,9 +19,10 @@ export function EvalBar(props: {
       className="evalbar"
       data-flipped={!props.whiteAtBottom || undefined}
       data-unknown={!known || undefined}
+      data-held={(known && props.held) || undefined}
       role="img"
       aria-label={
-        known
+        known && !props.held
           ? `Engine evaluation ${props.label}: White's winning chance ${Math.round(win)} percent`
           : 'The engine has not looked at this position yet'
       }
@@ -38,16 +42,12 @@ export function EvalGraph(props: {
   onShow: (ply: number) => void
 }): React.JSX.Element | null {
   const { moves, shown, onShow } = props
-  const judged = moves.filter((m) => m.eval)
-  if (judged.length < 2) return null
-
   const width = 100
   const height = 36
-  const x = (ply: number): number =>
-    moves.length === 1 ? 0 : ((ply - 1) / (moves.length - 1)) * width
-  const y = (win: number): number => height - (win / 100) * height
-  const line = judged.map((m) => `${x(m.ply).toFixed(2)},${y(m.eval!.win).toFixed(2)}`).join(' ')
-  const area = `0,${height} ${line} ${width},${height}`
+  const graph = evalGraph(moves, width, height)
+  if (graph.points.length < 2) return null
+
+  const x = (ply: number): number => graphX(ply, moves.length, width)
   const current = moves[shown - 1]
 
   return (
@@ -63,17 +63,27 @@ export function EvalGraph(props: {
         onShow(Math.max(1, Math.min(moves.length, Math.round(share * (moves.length - 1)) + 1)))
       }}
     >
-      <rect className="evalgraph-black" width={width} height={height} />
-      <polygon className="evalgraph-white" points={area} />
+      <rect className="evalgraph-none" width={width} height={height} />
+      {graph.runs.map((run) => (
+        <g key={run.from}>
+          <rect
+            className="evalgraph-black"
+            x={run.from}
+            width={run.to - run.from}
+            height={height}
+          />
+          <polygon className="evalgraph-white" points={run.area} />
+        </g>
+      ))}
       <line className="evalgraph-even" x1="0" x2={width} y1={height / 2} y2={height / 2} />
-      {moves
-        .filter((m) => m.eval?.class === 'blunder' || m.eval?.class === 'mistake')
-        .map((m) => (
+      {graph.points
+        .filter((p) => p.class === 'blunder' || p.class === 'mistake')
+        .map((p) => (
           <circle
-            key={m.ply}
-            className={`evalgraph-mark evalgraph-${m.eval!.class}`}
-            cx={x(m.ply)}
-            cy={y(m.eval!.win)}
+            key={p.ply}
+            className={`evalgraph-mark evalgraph-${p.class}`}
+            cx={p.x}
+            cy={p.y}
             r="1.1"
           />
         ))}

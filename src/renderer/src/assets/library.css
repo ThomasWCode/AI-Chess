@@ -103,6 +103,11 @@
   opacity: 0.45;
 }
 
+/* An earlier figure, kept until the engine has looked at the position on show. */
+.evalbar[data-held] {
+  opacity: 0.7;
+}
+
 .evalbar-white {
   background: #f4f1e4;
   transition: height 320ms ease;
@@ -145,6 +150,10 @@
   height: 44px;
   border-radius: var(--corner);
   cursor: pointer;
+}
+
+.evalgraph-none {
+  fill: var(--felt);
 }
 
 .evalgraph-black {

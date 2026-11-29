@@ -82,7 +82,7 @@ export function ChatPanel(props: {
             <input type="radio" checked={mode === 'side'} onChange={() => setMode('side')} />
             Aside
           </label>
-          <label>
+          <label title="The game stops counting for ratings.">
             <input
               type="radio"
               checked={mode === 'game'}

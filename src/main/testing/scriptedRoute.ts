@@ -4,6 +4,7 @@
 //
 //   script:Qh5|e4      answers "MOVE: Qh5", then "MOVE: e4", then the first legal move it is
 //                      shown each turn (so seat it at the "board and legal moves" level)
+//   script:wait        thinks until it is stopped
 
 import type { LlmBackend, LlmReply, LlmSession } from '../players/types'
 
@@ -29,6 +30,7 @@ export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
         const timer = setTimeout(() => {
           // Something said by the organiser is answered in words; anything else is a turn.
           const talk = /organiser|side conversation/i.test(message)
+          if (!talk && script[0] === 'wait') return
           const move = talk ? '' : script.length ? script.shift()! : firstLegalMove(message)
           resolve({
             text: talk ? 'A scripted reply to what you said.' : `MOVE: ${move}`,
