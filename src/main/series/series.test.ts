@@ -330,3 +330,48 @@ describe('edges found in review', () => {
     expect(third.manager.get(outcome.value)!.spentUsd).toBeCloseTo(0.4)
   })
 })
+
+describe('talking to a model after its series game has ended', () => {
+  const after = (id: string, white: number, black: number): GameSnapshot =>
+    ({ id, white: { costUsd: white }, black: { costUsd: black } }) as GameSnapshot
+
+  it('adds what the conversation cost to the series, once', () => {
+    const { manager, started, finish } = harness()
+    const outcome = manager.start(series({ gamesPerPairing: 3, budgetUsd: 1 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    finish(0, {}) // 0.03 counted for the first game
+    const state = manager.get(outcome.value)!
+    expect(state.spentUsd).toBeCloseTo(0.03)
+
+    // The first game now stands at 0.10: seven cents of talk on top.
+    manager.gameCostChanged(after(started[0].id, 0.06, 0.04), outcome.value)
+    expect(state.spentUsd).toBeCloseTo(0.1)
+    expect(state.games[0].costUsd).toBeCloseTo(0.1)
+    // Told the same figure again, nothing more is added.
+    manager.gameCostChanged(after(started[0].id, 0.06, 0.04), outcome.value)
+    expect(state.spentUsd).toBeCloseTo(0.1)
+  })
+
+  it('leaves a game still being played to be counted when it ends', () => {
+    const { manager, started } = harness()
+    const outcome = manager.start(series({ budgetUsd: 1 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    manager.gameCostChanged(after(started[0].id, 0.5, 0.5), outcome.value)
+    expect(manager.get(outcome.value)!.spentUsd).toBe(0)
+  })
+
+  it('holds the next game back once the talk has taken the series over its cap', () => {
+    const { manager, started, finish } = harness()
+    const outcome = manager.start(series({ gamesPerPairing: 3, budgetUsd: 0.2 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    finish(0, {})
+    expect(started).toHaveLength(2)
+    // While the second game is played, talk about the first takes the total past the cap.
+    manager.gameCostChanged(after(started[0].id, 0.2, 0.2), outcome.value)
+    expect(manager.get(outcome.value)!.status).toBe('running')
+    finish(1, {})
+    // The second game's end sees the true total and stops before a third.
+    expect(manager.get(outcome.value)!.status).toBe('paused')
+    expect(started).toHaveLength(2)
+  })
+})

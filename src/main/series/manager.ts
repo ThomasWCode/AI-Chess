@@ -165,6 +165,30 @@ export class SeriesManager {
     this.next(state)
   }
 
+  /**
+   * Told when a game that had already ended costs more than was counted for it: a model was
+   * talked to afterwards. The difference is added to the series' spending, so the cap is
+   * measured against what was really spent.
+   */
+  gameCostChanged(game: GameSnapshot, seriesId: string | undefined): void {
+    const state = seriesId ? this.all.get(seriesId) : undefined
+    const entry = state?.games.find((g) => g.gameId === game.id)
+    // A game still being played is counted when it ends, not here.
+    if (!state || !entry || entry.status === 'playing') return
+    const cost = game.white.costUsd + game.black.costUsd
+    const more = cost - (entry.costUsd ?? 0)
+    if (more <= 0) return
+    entry.costUsd = cost
+    state.spentUsd += more
+    const cap = state.config.budgetUsd
+    const waiting = state.status === 'running' && !state.games.some((g) => g.status === 'playing')
+    if (waiting && cap !== undefined && state.spentUsd >= cap) {
+      state.status = 'paused'
+      state.note = `The spending cap of ${money(cap)} was reached (${money(state.spentUsd)} spent). Raise it to carry on.`
+    }
+    this.changed(state)
+  }
+
   /** No new game is started; the one being played goes on to its end. */
   pause(id: string): Outcome {
     const state = this.all.get(id)

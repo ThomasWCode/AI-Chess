@@ -124,6 +124,7 @@ app.whenReady().then(() => {
     }),
     onUpdate: send,
     onFinished: (game, seriesId) => series.gameFinished(game, seriesId),
+    onSpentAfterEnd: (game, seriesId) => series.gameCostChanged(game, seriesId),
     onMove: (runner, ply) => {
       const game = runner.snapshot()
       const move = game.moves[ply - 1]
