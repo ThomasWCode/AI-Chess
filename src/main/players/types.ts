@@ -121,6 +121,8 @@ export interface Player {
     turn: TurnRequest,
     signal?: AbortSignal
   ): Promise<ChatAnswer>
+  /** Asks a model playing blind where it thinks the pieces are, on a copy of its conversation. */
+  recall?(turn: TurnRequest, signal?: AbortSignal): Promise<ChatAnswer>
   /** Everything said to and by a model player, in order. */
   transcript?(): TranscriptEntry[]
   dispose(): Promise<void>

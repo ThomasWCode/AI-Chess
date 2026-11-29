@@ -21,12 +21,13 @@ import {
   type IllegalPolicy,
   type MoveRecord,
   type PendingIllegal,
+  type Recall,
   type SeatState,
   type SquareMove,
   type Termination,
   type ThinkingText
 } from '@shared/types'
-import { whyNoTakeBack } from '@shared/display'
+import { comparePlacements, readPlacement, whyNoRecall, whyNoTakeBack } from '@shared/display'
 import { forceMove, longNotation } from './board'
 import { legalMoves, playLine, positionStatus, repetitionKey, tryMove, turnOf } from './rules'
 import { readAsSquares } from './reading'
@@ -95,6 +96,10 @@ export class GameRunner {
   private pendingIllegal: PendingIllegal | undefined
   private unplayedAttempts: { color: Color; attempts: Attempt[] } | undefined
   private readonly chatLog: ChatEntry[] = []
+  private readonly recalls: Recall[] = []
+  private readonly recalling = new Set<Color>()
+  /** Cuts short whatever is being said to a model. */
+  private readonly talk = new AbortController()
   private resumesAt: number | undefined
   private readonly createdAt: number
   private startedAt: number | undefined
@@ -203,6 +208,7 @@ export class GameRunner {
       pendingIllegal: this.pendingIllegal,
       unplayedAttempts: this.unplayedAttempts,
       chat: [...this.chatLog],
+      ...(this.recalls.length ? { recalls: [...this.recalls] } : {}),
       resumesAt: this.resumesAt,
       createdAt: this.createdAt,
       startedAt: this.startedAt,
@@ -729,6 +735,11 @@ export class GameRunner {
     this.finish(result, 'admin-decision')
   }
 
+  /** Cuts short what is being said to its models: the game is deleted, or the app is closing. */
+  hangUp(): void {
+    this.talk.abort()
+  }
+
   /** Stops the game with no result. */
   abort(): void {
     if (this.over) return
@@ -767,6 +778,49 @@ export class GameRunner {
     return { ok: true }
   }
 
+  /**
+   * Asks a model playing blind where it thinks the pieces are. The game never sees it: it is asked
+   * of a copy of the model's conversation.
+   */
+  async recall(color: Color): Promise<Recall> {
+    const player = this.players[color]
+    const why = whyNoRecall(
+      {
+        moves: this.moves,
+        white: this.seats.w,
+        black: this.seats.b,
+        turn: this.turn,
+        thinking: this.thinking,
+        holding: this.holding,
+        pendingIllegal: this.pendingIllegal
+      },
+      color
+    )
+    if (why || !player.recall) throw new Error(why ?? 'It cannot be asked.')
+    if (this.recalling.has(color)) throw new Error('It has been asked already.')
+    this.recalling.add(color)
+    try {
+      // The board as it stands when it is asked: the game may go on while it answers.
+      const { fen } = this
+      const ply = this.moves.length
+      const answer = await player.recall({ ...this.turnRequest(), color }, this.talk.signal)
+      this.account(color, { usage: answer.usage, costUsd: answer.costUsd })
+      const placement = readPlacement(answer.text)
+      const recall: Recall = {
+        at: this.now(),
+        color,
+        ply,
+        text: answer.text,
+        ...(placement ? { placement, wrong: comparePlacements(fen, placement).length } : {})
+      }
+      this.recalls.push(recall)
+      this.changed()
+      return recall
+    } finally {
+      this.recalling.delete(color)
+    }
+  }
+
   /** Talks to a model player. */
   async chat(color: Color, message: string, mode: ChatMode): Promise<ChatAnswer> {
     const player = this.players[color]
@@ -786,7 +840,7 @@ export class GameRunner {
     this.chatLog.push({ at: this.now(), color, mode, from: 'admin', text: message })
     this.changed()
     const request = { ...this.turnRequest(), color }
-    const answer = await player.chat(message, mode, request)
+    const answer = await player.chat(message, mode, request, this.talk.signal)
     this.account(color, { usage: answer.usage, costUsd: answer.costUsd })
     this.chatLog.push({
       at: this.now(),

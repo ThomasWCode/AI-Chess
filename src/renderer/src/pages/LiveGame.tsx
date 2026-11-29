@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { barView, materialLead, piecesTaken, whyNoTakeBack } from '@shared/display'
+import {
+  barView,
+  comparePlacements,
+  materialLead,
+  piecesTaken,
+  whyNoRecall,
+  whyNoTakeBack
+} from '@shared/display'
 import {
   colorName,
   isLlmRoute,
@@ -9,6 +16,7 @@ import {
   type Color,
   type GameSnapshot,
   type GameView,
+  type Recall,
   type SquareMove
 } from '@shared/types'
 import { Board, type BoardArrow } from '../components/Board'
@@ -93,6 +101,10 @@ export function LiveGame(props: {
   // A position of the engine's line, shown in place of the game's. It belongs to the move it was
   // opened from, and lapses when another is shown.
   const [preview, setPreview] = useState<{ ply: number; san: string; fen: string } | null>(null)
+  // Where a model believes the pieces are, on the board beside where they are. It belongs to the
+  // position it was asked about, and lapses when another is shown.
+  const [belief, setBelief] = useState<Recall | null>(null)
+  const [recalling, setRecalling] = useState<Color | null>(null)
   const now = useNow(game.status === 'waiting-for-limit')
 
   const pendingKey = game.pendingIllegal
@@ -127,7 +139,8 @@ export function LiveGame(props: {
     !over &&
     game.status === 'running' &&
     (game.turn === 'w' ? game.white : game.black).spec.route === 'human'
-  const handMode = atLatest && !over && !line && (forcing || byHand)
+  const believing = belief?.ply === ply && !line ? belief : null
+  const handMode = atLatest && !over && !line && !believing && (forcing || byHand)
   const mode =
     !atLatest || over || line ? 'view' : handMode ? 'free' : humanToMove ? 'legal' : 'view'
 
@@ -159,7 +172,21 @@ export function LiveGame(props: {
     // Another move may have been chosen while the line was worked out.
     if (!fens[index] || plyNow.current !== ply) return
     setPlaying(false)
+    setBelief(null)
     setPreview({ ply, san: sans[index], fen: fens[index] })
+  }
+
+  const beliefs = useMemo(
+    () => (believing?.placement ? comparePlacements(fen, believing.placement) : undefined),
+    [believing, fen]
+  )
+  const askRecall = async (color: Color): Promise<void> => {
+    setProblem(null)
+    setRecalling(color)
+    chooseTab('thinking')
+    const outcome = await window.api.recall(game.id, color)
+    setRecalling(null)
+    if (!outcome.ok) setProblem(outcome.error)
   }
 
   const onBoardMove = (made: SquareMove): void => {
@@ -224,6 +251,14 @@ export function LiveGame(props: {
             ? () => setConversation(color)
             : undefined
         }
+        onRecall={
+          talkable(color) && seat.spec.infoLevel === 'blind' ? () => askRecall(color) : undefined
+        }
+        noRecall={
+          recalling === color
+            ? 'It has been asked, and has not answered yet.'
+            : whyNoRecall(game, color)
+        }
         taken={taken[color]}
         lead={Math.max(0, ahead)}
       />
@@ -232,6 +267,7 @@ export function LiveGame(props: {
 
   const go = (to: number): void => {
     setPreview(null)
+    setBelief(null)
     const target = Math.max(0, Math.min(latest, to))
     setShown(target === latest && !over ? null : target)
   }
@@ -263,6 +299,7 @@ export function LiveGame(props: {
     if (document.querySelector('dialog[open]')) return
     const stepBy = (by: number): void => {
       setPreview(null)
+      setBelief(null)
       setShown((current) => {
         const next = Math.max(0, Math.min(latest, (current ?? latest) + by))
         return next === latest && !over ? null : next
@@ -303,6 +340,7 @@ export function LiveGame(props: {
       case 'Escape':
         // Out of the engine's line first, and then back to the live position.
         if (line) setPreview(null)
+        else if (believing) setBelief(null)
         else if (!over) setShown(null)
         break
       case '?':
@@ -405,8 +443,20 @@ export function LiveGame(props: {
           mode={mode}
           destinations={view.destinations}
           arrows={arrows}
+          beliefs={beliefs}
           onMove={onBoardMove}
         />
+        {believing && (
+          <div className="game-line" role="status">
+            <p>
+              What {colorName(believing.color)} believes, faint on the {believing.wrong} square
+              {believing.wrong === 1 ? '' : 's'} it has wrong.
+            </p>
+            <button title="Back to the game (Escape)" onClick={() => setBelief(null)}>
+              Back to the game
+            </button>
+          </div>
+        )}
         {line && (
           <div className="game-line" role="status">
             <p>The engine&apos;s line after {line.san}, not the game.</p>
@@ -452,6 +502,10 @@ export function LiveGame(props: {
               onShow={go}
               onLine={onLine}
               onConversation={setConversation}
+              onRecall={(recall) => {
+                go(recall.ply)
+                setBelief(recall)
+              }}
             />
           ) : (
             chattingWith && (
@@ -503,6 +557,7 @@ export function LiveGame(props: {
               aria-pressed={playing}
               onClick={() => {
                 setPreview(null)
+                setBelief(null)
                 if (!playing && ply >= latest) setShown(0)
                 setPlaying(!playing)
               }}

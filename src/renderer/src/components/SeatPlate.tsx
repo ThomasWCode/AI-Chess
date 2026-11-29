@@ -34,6 +34,10 @@ export function SeatPlate(props: {
   onTalk?: () => void
   /** Opens everything said to and by this seat; absent for a seat with nothing kept. */
   onConversation?: () => void
+  /** Asks a seat that plays blind where it thinks the pieces are; absent for any other. */
+  onRecall?: () => void
+  /** Why it cannot be asked now, or null when it can. */
+  noRecall?: string | null
   /** The pieces this side has taken, and how many points it is ahead by, if it is. */
   taken: Piece[]
   lead: number
@@ -133,6 +137,19 @@ export function SeatPlate(props: {
       {props.onConversation && (
         <button className="link plate-said" onClick={props.onConversation}>
           Whole conversation
+        </button>
+      )}
+      {props.onRecall && (
+        <button
+          className="link plate-said"
+          disabled={Boolean(props.noRecall)}
+          title={
+            props.noRecall ??
+            'Asked aside, of a copy of its conversation: the game never sees it. It costs one call.'
+          }
+          onClick={props.onRecall}
+        >
+          Ask where it thinks the pieces are
         </button>
       )}
     </section>

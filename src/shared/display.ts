@@ -328,6 +328,82 @@ export function soundFor(
   return pieces(last.fenAfter) < pieces(last.fenBefore) ? 'capture' : 'move'
 }
 
+/** The board a model described: the last thing in its answer that is the first part of a FEN. */
+export function readPlacement(text: string): string | undefined {
+  // Whole words only: part of something longer is not what it said.
+  const words = text.match(/[A-Za-z0-9/]+/g) ?? []
+  const width = (rank: string): number =>
+    [...rank].reduce((sum, letter) => sum + (Number(letter) || 1), 0)
+  return words.reverse().find((word) => {
+    const ranks = word.split('/')
+    return (
+      ranks.length === 8 && ranks.every((r) => /^[pnbrqkPNBRQK1-8]+$/.test(r) && width(r) === 8)
+    )
+  })
+}
+
+export interface SquareDifference {
+  square: string
+  /** What is there, as a FEN letter, or null for nothing. */
+  real: string | null
+  believed: string | null
+}
+
+function squaresOf(placement: string): (string | null)[] {
+  return [...placement.replaceAll('/', '')].flatMap((letter) =>
+    Number(letter) ? Array<string | null>(Number(letter)).fill(null) : [letter]
+  )
+}
+
+/**
+ * The squares a described board has wrong. Only where the pieces are is compared: whose move it
+ * is, the castling rights and the counters can be wrong without the board having been lost.
+ */
+export function comparePlacements(fen: string, believed: string): SquareDifference[] {
+  const real = squaresOf(fen.split(' ')[0])
+  return squaresOf(believed).flatMap((piece, index) =>
+    piece === real[index]
+      ? []
+      : [
+          {
+            square: 'abcdefgh'[index % 8] + String(8 - Math.floor(index / 8)),
+            real: real[index] ?? null,
+            believed: piece
+          }
+        ]
+  )
+}
+
+/** `a white knight`, or `nothing`. */
+export function pieceWords(letter: string | null): string {
+  if (!letter) return 'nothing'
+  const name = letter.toLowerCase() === 'k' ? 'king' : PIECE_NAMES[letter.toLowerCase() as Piece]
+  return `a ${letter === letter.toLowerCase() ? 'black' : 'white'} ${name}`
+}
+
+/** Why a model cannot be asked where the pieces are, or null when it can. */
+export function whyNoRecall(
+  game: Pick<
+    GameSnapshot,
+    'moves' | 'white' | 'black' | 'turn' | 'thinking' | 'holding' | 'pendingIllegal'
+  >,
+  color: Color
+): string | null {
+  const seat = color === 'w' ? game.white : game.black
+  if (!isLlmRoute(seat.spec.route) || (seat.spec.infoLevel ?? 'board') !== 'blind') {
+    return 'It is shown the game each turn, so there is nothing to remember.'
+  }
+  // Its answer may reach its conversation before the copy of it is made.
+  if (game.thinking?.color === color) return 'Wait until it has moved, or stop waiting for it.'
+  // What it has answered is in its conversation already, and not on the board to compare with.
+  if (game.pendingIllegal?.color === color || (game.holding && game.turn === color)) {
+    return 'It has answered, and its move has not been played yet.'
+  }
+  return game.moves.some((move) => move.color === color && move.source === 'player')
+    ? null
+    : 'It has not made a move yet.'
+}
+
 /** Why the last move cannot be taken back, or null when it can. */
 export function whyNoTakeBack(
   game: Pick<GameSnapshot, 'status' | 'moves' | 'white' | 'black'>

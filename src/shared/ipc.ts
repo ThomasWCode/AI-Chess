@@ -54,6 +54,8 @@ export interface Api {
   listActiveGames(): Promise<GameView[]>
   gameAction(id: string, action: GameAction): Promise<Outcome>
   chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome>
+  /** Asks a model playing blind where it thinks the pieces are. Costs one call. */
+  recall(id: string, color: Color): Promise<Outcome>
   /** Everything said to and by each model of a game, played now or kept. */
   getTranscript(id: string): Promise<Record<Color, TranscriptEntry[]> | null>
   /** What the model a game is waiting on has said it is thinking so far, or null. */
@@ -114,6 +116,7 @@ export const channels = {
   listActiveGames: 'game:active',
   gameAction: 'game:action',
   chat: 'game:chat',
+  recall: 'game:recall',
   getTranscript: 'game:transcript',
   getThinking: 'game:thinking-so-far',
   lineFens: 'game:line',

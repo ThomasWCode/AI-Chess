@@ -249,6 +249,7 @@ app.whenReady().then(() => {
     listActiveGames: async () => games.active(),
     gameAction: async (id, action) => games.act(id, action),
     chat: (id, color, message, mode) => games.chat(id, color, message, mode),
+    recall: (id, color) => games.recall(id, color),
     getTranscript: async (id) => games.transcript(id),
     getThinking: async (id) => feed.so(id),
     lineFens: async (fen, sans) => {

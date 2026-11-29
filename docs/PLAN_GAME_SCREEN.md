@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 to 1.5.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: 1.1.0 to 1.6.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -478,6 +478,8 @@ For the seconds or minutes a model thinks, the screen shows a clock. Three of th
 ---
 
 ## 1.6.0: what a blind model believes the board is
+
+> **Built.** Where it differs: it is asked on a fresh copy of the model's own game each time, and not on the conversation the admin may be having with it aside, since that may have told it where the pieces are. It is told the moves played since its last turn, as an aside is, and the answer is compared with the board as it stood when it was asked. It can be asked once it has made a move.
 
 A model playing blind is being tested on its memory, and the app shows only the moment that memory fails: an illegal move. This shows how far it has drifted before then.
 

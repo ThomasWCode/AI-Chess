@@ -133,6 +133,20 @@ export function retryMessage(infoLevel: InfoLevel, retry: RetryFacts): string {
   return `${retry.moveText} is not a legal move in this position. Give a legal move, as \`MOVE: <your move>\`.`
 }
 
+/**
+ * Asks a model playing blind where it thinks the pieces are. `since` is the moves played since it
+ * was last told the position. It is asked of a copy of its conversation, and tells it nothing.
+ */
+export function recallQuestion(since: string): string {
+  return [
+    "This is a side conversation with the game's organiser. It is not part of the game: do not give a move.",
+    ...(since
+      ? [`These moves have been played since you were last told the position: ${since}`]
+      : []),
+    'Give the position as you remember it now, as FEN, on one line and nothing else: `FEN: <the position>`.'
+  ].join('\n\n')
+}
+
 /** The opening words of a side conversation, for a player with no running session to branch from. */
 export function sideChatPreamble(color: Color, facts: TurnFacts): string {
   const list = moveListText(facts.moves)

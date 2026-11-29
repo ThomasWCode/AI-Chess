@@ -405,6 +405,20 @@ export interface ChatEntry {
   text: string
 }
 
+/** Where a model playing blind said the pieces were, when it was asked aside. */
+export interface Recall {
+  at: number
+  color: Color
+  /** How many moves had been played. */
+  ply: number
+  /** What it said. */
+  text: string
+  /** The board it described, as the first part of a FEN; absent when it could not be read. */
+  placement?: string
+  /** How many squares it had wrong, when it could be read. */
+  wrong?: number
+}
+
 /** Some of what a model says it is thinking, sent as it comes and never kept. */
 export interface ThinkingText {
   /** The game. */
@@ -449,6 +463,8 @@ export interface GameSnapshot {
   /** Illegal answers in a turn that never produced a move: the turn a game was forfeited on. */
   unplayedAttempts?: { color: Color; attempts: Attempt[] }
   chat: ChatEntry[]
+  /** Where models playing blind said the pieces were. */
+  recalls?: Recall[]
   /** When the wait for a usage limit ends (ms since 1970). */
   resumesAt?: number
   createdAt: number

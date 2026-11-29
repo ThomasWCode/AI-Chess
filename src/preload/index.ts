@@ -21,6 +21,7 @@ const api: Api = {
   listActiveGames: call('listActiveGames'),
   gameAction: call('gameAction'),
   chat: call('chat'),
+  recall: call('recall'),
   getTranscript: call('getTranscript'),
   getThinking: call('getThinking'),
   lineFens: call('lineFens'),
