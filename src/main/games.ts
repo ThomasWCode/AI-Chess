@@ -10,7 +10,8 @@ import {
   type GameSnapshot,
   type GameView,
   type Outcome,
-  type SeatSpec
+  type SeatSpec,
+  type TranscriptEntry
 } from '@shared/types'
 import { GameRunner } from './core/gameRunner'
 import { inCheck, isValidStartFen, legalDestinations, playLine } from './core/rules'
@@ -156,6 +157,12 @@ export class GameManager {
     if (runner) return this.toView(runner.snapshot())
     const stored = this.deps.store.loadGame(id)
     return stored ? toView(stored.game) : null
+  }
+
+  /** Everything said to and by each model of a game, from memory or from its file. */
+  transcript(id: string): Record<Color, TranscriptEntry[]> | null {
+    const runner = this.runners.get(id)
+    return runner ? runner.transcripts() : (this.deps.store.loadGame(id)?.transcripts ?? null)
   }
 
   /** Games still being played, newest first. */

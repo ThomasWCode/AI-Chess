@@ -1,4 +1,4 @@
-import { evalGraph, graphX, standing, whyWords } from '@shared/display'
+import { evalGraph, graphX, standing, whyParts } from '@shared/display'
 import type { MoveRecord } from '@shared/types'
 import { evalLabel } from '../lib/format'
 
@@ -95,8 +95,40 @@ export function EvalGraph(props: {
   )
 }
 
+/** Told when a move of the engine's line is chosen: the line, where it starts, and which move of it. */
+export type OnLine = (line: string[], fen: string, index: number) => void
+
+/** Why a move was marked down, its line of play a button a move when it can be shown on the board. */
+function WhyLine(props: { move: MoveRecord; onLine?: OnLine }): React.JSX.Element | null {
+  const { move, onLine } = props
+  const parts = whyParts(move.eval)
+  if (!parts) return null
+  const fen = parts.from === 'answer' ? move.fenAfter : move.fenBefore
+  return (
+    <p className="detail-why">
+      {parts.words}
+      {parts.line.length > 0 && ': '}
+      {onLine
+        ? parts.line.map((san, index) => (
+            <span key={index}>
+              {index > 0 && ' '}
+              <button
+                className="why-move"
+                title="Show this position of the engine's line on the board"
+                onClick={() => onLine(parts.line, fen, index)}
+              >
+                {san}
+              </button>
+            </span>
+          ))
+        : parts.line.join(' ')}
+      .{parts.after ? ` ${parts.after}` : ''}
+    </p>
+  )
+}
+
 /** A word for what the engine thought of a move, with the engine's own choice when it differs. */
-export function Verdict(props: { move: MoveRecord }): React.JSX.Element | null {
+export function Verdict(props: { move: MoveRecord; onLine?: OnLine }): React.JSX.Element | null {
   const e = props.move.eval
   if (!e) return null
   const words: Record<string, string> = {
@@ -108,7 +140,6 @@ export function Verdict(props: { move: MoveRecord }): React.JSX.Element | null {
   }
   const differs = e.bestSan && e.bestSan !== props.move.san
   const side = props.move.color
-  const why = whyWords(e)
   const lost = Math.round(e.winLoss ?? 0)
   return (
     <div className="detail-verdict" data-class={e.class}>
@@ -128,7 +159,7 @@ export function Verdict(props: { move: MoveRecord }): React.JSX.Element | null {
           </span>
         )}
       </p>
-      {why && <p className="detail-why">{why}</p>}
+      <WhyLine move={props.move} onLine={props.onLine} />
     </div>
   )
 }

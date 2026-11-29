@@ -1,4 +1,4 @@
-import { app, dialog, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, clipboard, dialog, shell, BrowserWindow, ipcMain } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -16,6 +16,7 @@ import { computeStats } from '@shared/stats'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
+import { playLine } from './core/rules'
 import { importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
@@ -203,6 +204,34 @@ app.whenReady().then(() => {
     listActiveGames: async () => games.active(),
     gameAction: async (id, action) => games.act(id, action),
     chat: (id, color, message, mode) => games.chat(id, color, message, mode),
+    getTranscript: async (id) => games.transcript(id),
+    lineFens: async (fen, sans) => {
+      try {
+        return playLine(fen, sans).map((move) => move.fenAfter)
+      } catch {
+        return []
+      }
+    },
+    copyText: async (text) => {
+      // A script driving the app must not write over what the person has copied.
+      if (!process.env['AI_CHESS_HIDDEN'] && process.env['AI_CHESS_E2E'] !== '1') {
+        clipboard.writeText(text)
+      }
+    },
+    saveText: async (name, text) => {
+      const chosen = await dialog.showSaveDialog({
+        title: 'Save as text',
+        defaultPath: `${name.replace(/[^A-Za-z0-9_ .()-]+/g, '-')}.txt`,
+        filters: [{ name: 'Text', extensions: ['txt'] }]
+      })
+      if (chosen.canceled || !chosen.filePath) return { ok: true, value: false }
+      try {
+        writeFileSync(chosen.filePath, text, 'utf8')
+        return { ok: true, value: true }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
     listGames: async () => store.listGames(),
     loadGame: async (id) => store.loadGame(id),
     deleteGame: async (id) => {

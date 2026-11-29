@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
-import { barView, evalGraph } from './display'
+import { barView, evalGraph, materialLead, piecesTaken } from './display'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
 import { DEFAULT_SETTINGS, cleanSettings, effectivePrices, reanalysisMs } from './settings'
@@ -87,6 +87,36 @@ describe('the engine’s bar', () => {
     const moves = [judged(1, 60), judged(2, undefined, { legal: false }), judged(3)]
     expect(barView(game(moves), 2)).toBeUndefined()
     expect(barView(game(moves), 3)).toBeUndefined()
+  })
+})
+
+describe('what has been taken', () => {
+  const played = (sans: string[], startFen = START_FEN): MoveRecord[] => {
+    let fen = startFen
+    return playLine(startFen, sans).map((move, index) => {
+      const record = judged(index + 1, undefined, {
+        color: fen.split(' ')[1] === 'b' ? 'b' : 'w',
+        fenBefore: fen,
+        fenAfter: move.fenAfter
+      })
+      fen = move.fenAfter
+      return record
+    })
+  }
+
+  it('counts each side’s captures up to the move on show', () => {
+    const moves = played(['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qxg2', 'Bxg2'])
+    expect(piecesTaken(moves, 3)).toEqual({ w: ['p'], b: [] })
+    expect(piecesTaken(moves, 7)).toEqual({ w: ['q', 'p'], b: ['p', 'p'] })
+    expect(materialLead(moves[6].fenAfter)).toBe(8)
+    expect(materialLead(START_FEN)).toBe(0)
+  })
+
+  it('counts a pawn taken in passing, and does not count one that became a queen as taken', () => {
+    expect(piecesTaken(played(['e4', 'a6', 'e5', 'd5', 'exd6']), 5)).toEqual({ w: ['p'], b: [] })
+    const start = '1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1'
+    expect(piecesTaken(played(['axb8=Q+'], start), 1)).toEqual({ w: ['n'], b: [] })
+    expect(piecesTaken(played(['a8=Q'], start), 1)).toEqual({ w: [], b: [] })
   })
 })
 

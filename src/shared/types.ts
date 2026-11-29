@@ -247,6 +247,8 @@ export interface MoveEval {
   accuracy?: number
   class?: MoveClass
   depth?: number
+  /** The engine's choice in the position after the move, in UCI. */
+  nextBest?: string
   /** How things stood before the move. Kept, with the three below, for a move that was marked down. */
   before?: { win: number; cp?: number; mate?: number }
   /** The engine's line after the move, in standard notation. */
@@ -424,8 +426,11 @@ export function colorName(color: Color): string {
 export interface TranscriptEntry {
   at: number
   from: 'app' | 'model' | 'admin'
-  kind: 'turn' | 'retry' | 'reply' | 'side-chat' | 'game-chat'
+  /** `system` is the instructions a model is given before anything else. */
+  kind: 'system' | 'turn' | 'retry' | 'reply' | 'side-chat' | 'game-chat'
   text: string
+  /** How many moves had been played when it was said. */
+  ply?: number
 }
 
 /** A game as it is kept on disk: one JSON file holding everything. */

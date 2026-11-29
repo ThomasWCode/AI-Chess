@@ -48,6 +48,7 @@ export class LlmPlayer implements Player {
       infoLevel: this.level,
       commentary: options.commentary
     })
+    this.record('app', 'system', this.system, 0)
   }
 
   /**
@@ -60,8 +61,13 @@ export class LlmPlayer implements Player {
     return next
   }
 
-  private record(from: TranscriptEntry['from'], kind: TranscriptEntry['kind'], text: string): void {
-    this.log.push({ at: this.now(), from, kind, text })
+  private record(
+    from: TranscriptEntry['from'],
+    kind: TranscriptEntry['kind'],
+    text: string,
+    ply: number
+  ): void {
+    this.log.push({ at: this.now(), from, kind, text, ply })
   }
 
   transcript(): TranscriptEntry[] {
@@ -95,12 +101,12 @@ export class LlmPlayer implements Player {
       if (turn.retry) message += '\n\n' + retryMessage(this.level, turn.retry)
     }
 
-    this.record('app', turn.retry ? 'retry' : 'turn', message)
+    this.record('app', turn.retry ? 'retry' : 'turn', message, turn.moves.length)
     const reply =
       this.level === 'blind'
         ? await this.inTurn(() => session.send(message, signal))
         : await session.send(message, signal)
-    this.record('model', 'reply', reply.text)
+    this.record('model', 'reply', reply.text, turn.moves.length)
     // Counted only once the message has gone, so a cancelled request is told again in full.
     if (this.level === 'blind') this.told = turn.moves.length
 
@@ -124,7 +130,7 @@ export class LlmPlayer implements Player {
     signal?: AbortSignal
   ): Promise<ChatAnswer> {
     if (mode === 'game') {
-      this.record('admin', 'game-chat', message)
+      this.record('admin', 'game-chat', message, turn.moves.length)
       if (this.level !== 'blind' || !this.session) {
         // No conversation to speak into yet: the note rides along with every later move.
         this.adminNotes.push(message)
@@ -137,7 +143,7 @@ export class LlmPlayer implements Player {
           signal
         )
       )
-      this.record('model', 'game-chat', reply.text)
+      this.record('model', 'game-chat', reply.text, turn.moves.length)
       return reply
     }
 
@@ -175,12 +181,12 @@ export class LlmPlayer implements Player {
       parts.push(`These moves have been played since you were last told the position: ${since}`)
     }
     parts.push(message)
-    this.record('admin', 'side-chat', message)
+    this.record('admin', 'side-chat', message, turn.moves.length)
     const reply = await session.send(parts.join('\n\n'), signal)
     // Kept only now that the message has gone, so a request that failed is told it all again.
     this.side = session
     this.sideKnows = now
-    this.record('model', 'side-chat', reply.text)
+    this.record('model', 'side-chat', reply.text, turn.moves.length)
     return reply
   }
 

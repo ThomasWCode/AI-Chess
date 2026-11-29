@@ -180,7 +180,3 @@
   flex: 1;
   resize: none;
 }
-
-.game-nav[data-hidden] {
-  display: none;
-}

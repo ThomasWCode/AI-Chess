@@ -8,6 +8,7 @@ import './assets/game.css'
 import './assets/library.css'
 import './assets/series.css'
 import './assets/rankings.css'
+import './assets/side.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

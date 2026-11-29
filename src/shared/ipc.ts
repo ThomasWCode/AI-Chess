@@ -12,7 +12,8 @@ import type {
   Outcome,
   Route,
   RouteStatus,
-  StoredGame
+  StoredGame,
+  TranscriptEntry
 } from './types'
 import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
 import type { AppSettings, SettingsView } from './settings'
@@ -50,6 +51,13 @@ export interface Api {
   listActiveGames(): Promise<GameView[]>
   gameAction(id: string, action: GameAction): Promise<Outcome>
   chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome>
+  /** Everything said to and by each model of a game, played now or kept. */
+  getTranscript(id: string): Promise<Record<Color, TranscriptEntry[]> | null>
+  /** The position after each move of a line, for showing it on the board. */
+  lineFens(fen: string, sans: string[]): Promise<string[]>
+  copyText(text: string): Promise<void>
+  /** Asks where to save, and writes the text there. `value` is false when cancelled. */
+  saveText(name: string, text: string): Promise<Outcome<boolean>>
 
   listGames(): Promise<GameSummary[]>
   loadGame(id: string): Promise<StoredGame | null>
@@ -97,6 +105,10 @@ export const channels = {
   listActiveGames: 'game:active',
   gameAction: 'game:action',
   chat: 'game:chat',
+  getTranscript: 'game:transcript',
+  lineFens: 'game:line',
+  copyText: 'app:copy',
+  saveText: 'app:save-text',
   listGames: 'library:list',
   loadGame: 'library:load',
   deleteGame: 'library:delete',

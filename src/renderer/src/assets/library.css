@@ -200,6 +200,7 @@
 .game-nav {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: var(--gap-1);
 }
 
