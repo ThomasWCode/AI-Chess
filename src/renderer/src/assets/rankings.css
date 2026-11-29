@@ -69,6 +69,37 @@
   display: contents;
 }
 
+/* ---- settings ---- */
+
+.settings {
+  max-width: 980px;
+}
+
+.settings-note {
+  max-width: 78ch;
+  margin-bottom: var(--gap-3);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.settings-prices input {
+  width: 100%;
+}
+
+.settings-prices td.number input {
+  width: 8em;
+  text-align: right;
+}
+
+.settings-prices .settings-builtin td {
+  color: var(--ink-soft);
+}
+
+.settings-prices button {
+  padding: 4px 10px;
+  font-size: var(--step--1);
+}
+
 /* ---- where a game starts from ---- */
 
 .start-from {

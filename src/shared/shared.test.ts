@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
+import { DEFAULT_SETTINGS, cleanSettings, effectivePrices } from './settings'
 import { computeStats } from './stats'
 import { competitorKey, competitorLabel } from './types'
 import { playLine } from '../main/core/rules'
@@ -285,6 +286,46 @@ describe('edges found in review', () => {
     expect(first).toMatchObject({ moves: 1, thinkingMs: 1400, inputTokens: 130, outputTokens: 13 })
     // What was spent is what was spent, talk included.
     expect(first.costUsd).toBe(2)
+  })
+})
+
+describe('settings', () => {
+  const builtIn = [
+    { model: 'a', price: { input: 1, output: 2 } },
+    { model: 'b', price: { input: 3, output: 4 } }
+  ]
+
+  it('put the admin’s prices first and drop the built-in ones they replace', () => {
+    const own = [{ model: 'b', price: { input: 30, output: 40 } }]
+    expect(effectivePrices(own, builtIn).map((r) => `${r.model}:${r.price.input}`)).toEqual([
+      'b:30',
+      'a:1'
+    ])
+    expect(effectivePrices([], builtIn)).toEqual(builtIn)
+  })
+
+  it('fall back to the defaults for anything missing or out of range', () => {
+    expect(cleanSettings(undefined)).toEqual(DEFAULT_SETTINGS)
+    expect(cleanSettings({ analysisMs: 5 }).analysisMs).toBe(DEFAULT_SETTINGS.analysisMs)
+    expect(cleanSettings({ analysisMs: 1234.6 }).analysisMs).toBe(1235)
+    expect(cleanSettings({ claudeCommand: '  C:/tools/claude.exe ' }).claudeCommand).toBe(
+      'C:/tools/claude.exe'
+    )
+  })
+
+  it('keep only prices that name a model and are not negative', () => {
+    const cleaned = cleanSettings({
+      prices: [
+        { model: ' gpt-x ', price: { input: 1, output: 2, cachedInput: 0.1 } },
+        { model: '', price: { input: 1, output: 2 } },
+        { model: 'bad', price: { input: -1, output: 2 } },
+        { model: 'plain', price: { input: 0, output: 0 } }
+      ]
+    })
+    expect(cleaned.prices).toEqual([
+      { model: 'gpt-x', price: { input: 1, output: 2, cachedInput: 0.1 } },
+      { model: 'plain', price: { input: 0, output: 0 } }
+    ])
   })
 })
 

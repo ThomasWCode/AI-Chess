@@ -93,7 +93,8 @@ export function openAiChoice(model: OpenAI.Models.Model): ModelChoice {
 export interface CatalogDeps {
   keys?: KeySource
   runner?: Runner
-  commands?: { claude?: string; codex?: string }
+  /** Where the CLI programs are, read each time so a change in Settings takes effect. */
+  commands?: () => { claude?: string; codex?: string }
   cwd: string
 }
 
@@ -120,7 +121,7 @@ export class Catalog {
           return { models: CLAUDE_CLI_MODELS }
         case 'codex-cli': {
           const out = await (this.deps.runner ?? run)(
-            this.deps.commands?.codex ?? 'codex',
+            this.deps.commands?.().codex || 'codex',
             ['debug', 'models'],
             { cwd: this.deps.cwd, input: '' }
           )

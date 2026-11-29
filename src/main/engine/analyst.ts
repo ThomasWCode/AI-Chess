@@ -67,6 +67,11 @@ export class Analyst {
     return fromSideToMove(found, turnOf(fen), found.depth, found.bestMove ?? undefined)
   }
 
+  /** Changes how long the engine looks at each position from now on. */
+  setMovetime(ms: number): void {
+    this.options.movetimeMs = ms
+  }
+
   /**
    * The engine's view of one move, or null when either position around it cannot be judged.
    *

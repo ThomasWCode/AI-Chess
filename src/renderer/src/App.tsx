@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { AppInfo } from '@shared/ipc'
 import type { GameSnapshot, RouteStatus } from '@shared/types'
 import { useGame } from './lib/hooks'
 import { Library } from './pages/Library'
 import { LiveGame } from './pages/LiveGame'
 import { Rankings } from './pages/Rankings'
 import { Series } from './pages/Series'
+import { Settings } from './pages/Settings'
 import { Setup } from './pages/Setup'
 
 type PageId = 'play' | 'library' | 'series' | 'rankings' | 'settings'
@@ -33,43 +33,16 @@ const pages: { id: PageId; name: string; title: string; about: string }[] = [
     id: 'rankings',
     name: 'Rankings',
     title: 'Rankings',
-    about: 'Ratings and statistics for every model that has played.'
+    about: 'Ratings and figures for every competitor that has played.'
   },
   {
     id: 'settings',
     name: 'Settings',
     title: 'Settings',
-    about: 'Where the app keeps its data, and what it is running on.'
+    about:
+      'What the app found on this computer, where it keeps its games, and the prices it counts with.'
   }
 ]
-
-function Settings(): React.JSX.Element {
-  const [info, setInfo] = useState<AppInfo | null>(null)
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    window.api
-      .getAppInfo()
-      .then(setInfo)
-      .catch(() => setFailed(true))
-  }, [])
-
-  if (failed) return <p className="empty">The app could not read its own details.</p>
-  if (!info) return <p className="empty">Reading the app&apos;s details.</p>
-
-  return (
-    <dl className="facts">
-      <dt>Version</dt>
-      <dd>{info.version}</dd>
-      <dt>Data folder</dt>
-      <dd>{info.dataDir}</dd>
-      <dt>Electron</dt>
-      <dd>{info.electron}</dd>
-      <dt>Node</dt>
-      <dd>{info.node}</dd>
-    </dl>
-  )
-}
 
 function App(): React.JSX.Element {
   const [pageId, setPageId] = useState<PageId>('play')

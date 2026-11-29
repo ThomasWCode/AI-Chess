@@ -40,10 +40,15 @@ function backendFor(seat: SeatSpec, color: Color, gameId: string, deps: PlayerDe
         model,
         effort: seat.effort,
         cwd,
-        command: deps.commands?.claude
+        command: deps.commands?.claude || undefined
       })
     case 'codex-cli':
-      return new CodexCliBackend({ model, effort: seat.effort, cwd, command: deps.commands?.codex })
+      return new CodexCliBackend({
+        model,
+        effort: seat.effort,
+        cwd,
+        command: deps.commands?.codex || undefined
+      })
     case 'anthropic-api': {
       const key = readKey('anthropic', deps.keys)
       if (!key) {
