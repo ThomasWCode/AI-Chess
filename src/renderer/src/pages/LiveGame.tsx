@@ -197,7 +197,8 @@ export function LiveGame(props: {
   const [endSeen, setEndSeen] = useState(over)
   const openTab: SideTab = over && !endSeen ? 'result' : tabs.includes(tab) ? tab : 'moves'
   const chooseTab = (to: SideTab): void => {
-    setEndSeen(true)
+    // There is no result to have seen until the game is over.
+    if (over) setEndSeen(true)
     setTab(to)
   }
   const chattingWith = talkingTo && choices.includes(talkingTo) ? talkingTo : choices[0]
@@ -635,7 +636,7 @@ export function LiveGame(props: {
               </>
             )}
             <button
-              disabled={!game.thinking}
+              disabled={!game.thinking && !game.holding}
               onClick={() => act({ type: 'cancel-thinking' })}
               title="Stop waiting for this move and pause. It is asked for again when you resume."
             >

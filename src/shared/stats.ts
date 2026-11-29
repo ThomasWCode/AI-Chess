@@ -285,8 +285,11 @@ export function ratingChange(games: GameSnapshot[], id: string): RatingChange | 
   const before = computeStats(games.filter((g) => g.id !== id))
   const of = (report: StatsReport, key: string): RatingMove => {
     const found = report.competitors.find((c) => c.key === key)
-    return found
-      ? { rating: found.rating, deviation: found.deviation }
+    if (found) return { rating: found.rating, deviation: found.deviation }
+    // Its first game. A yardstick had its rating before it; anyone else starts where all do.
+    const known = after.competitors.find((c) => c.key === key)
+    return known?.fixed
+      ? { rating: known.rating, deviation: known.deviation }
       : { rating: START_RATING.rating, deviation: START_RATING.deviation }
   }
   if (!after.competitors.some((c) => c.key === keys.white)) return null

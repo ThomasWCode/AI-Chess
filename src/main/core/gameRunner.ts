@@ -102,6 +102,7 @@ export class GameRunner {
   private paused = false
   private stepMode: boolean
   private illegalPolicy: IllegalPolicy
+  private holding = false
   private steps = 0
   private wake: (() => void) | null = null
   private current: AbortController | null = null
@@ -179,6 +180,7 @@ export class GameRunner {
       statusNote: this.statusNote,
       stepMode: this.stepMode,
       illegalPolicy: this.illegalPolicy,
+      holding: this.holding || undefined,
       pausing: (this.paused && this.status !== 'paused' && !this.over) || undefined,
       fen: this.fen,
       startFen: this.startFen,
@@ -358,11 +360,14 @@ export class GameRunner {
     if (left <= 0 || player instanceof HumanPlayer) return answer
     // Nobody is thinking any more: the clock stops while the move is held.
     this.thinking = undefined
+    this.holding = true
     this.changed()
     try {
       await this.sleep(left, signal)
     } catch {
       // Cut short: what is done about it is below.
+    } finally {
+      this.holding = false
     }
     if (!signal.aborted) return answer
     if (this.interruption === 'cancel') {

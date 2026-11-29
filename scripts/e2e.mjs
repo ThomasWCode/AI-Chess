@@ -250,6 +250,8 @@ try {
     if ((await text('.rail-live')) !== 'Needs you') {
       throw new Error('the rail does not say that the game needs the admin')
     }
+    // Going between the tabs while it is played does not keep the result from opening at its end.
+    await page.getByRole('tab', { name: 'Thinking' }).click()
     await page.getByRole('spinbutton', { name: 'Times to ask again' }).fill('2')
     await page.getByRole('button', { name: 'Do that' }).click()
     await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })

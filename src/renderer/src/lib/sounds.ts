@@ -56,24 +56,29 @@ function play(sound: Sound): void {
 /** Makes the sounds of the games being played: moves only of the one on show. */
 export function useSounds(level: SoundLevel, onShow: string | null): void {
   const last = useRef(0)
-  const seen = useRef(new Map<string, GameSnapshot>())
+  // Which game is on show changes as the admin goes about the app; what is known of the games
+  // being played must outlast that.
+  const shown = useRef(onShow)
+  useEffect(() => {
+    shown.current = onShow
+  }, [onShow])
   useEffect(() => {
     if (level === 'off') return
-    const known = seen.current
-    const off = window.api.onGameUpdate(({ game }) => {
+    const known = new Map<string, GameSnapshot>()
+    // How the games stand now, so that the next change to each is heard.
+    window.api.listActiveGames().then((active) => {
+      for (const { game } of active) if (!known.has(game.id)) known.set(game.id, game)
+    })
+    return window.api.onGameUpdate(({ game }) => {
       const sound = soundFor(known.get(game.id), game)
       known.set(game.id, game)
       if (!sound) return
       const asksForMe = sound === 'wants' || sound === 'end'
-      if (!asksForMe && (level !== 'all' || game.id !== onShow)) return
+      if (!asksForMe && (level !== 'all' || game.id !== shown.current)) return
       const now = Date.now()
       if (!asksForMe && now - last.current < LEAST_GAP_MS) return
       last.current = now
       play(sound)
     })
-    return () => {
-      off()
-      known.clear()
-    }
-  }, [level, onShow])
+  }, [level])
 }

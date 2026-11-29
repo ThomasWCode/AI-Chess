@@ -400,10 +400,12 @@ describe('slowing fast players down', () => {
     const holding = await until(runner, isHeld(white))
     expect(holding.moves).toHaveLength(0)
     expect(holding.thinking).toBeUndefined()
+    expect(holding.holding).toBe(true)
     expect(pace.held[0]).toBeGreaterThan(700)
     pace.release()
     const end = await until(runner, (s) => s.status === 'finished')
     expect(end.moves[0].san).toBe('e4')
+    expect(end.holding).toBeUndefined()
     expect(end.white.thinkingMs).toBe(7)
   })
 

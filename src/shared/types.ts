@@ -416,6 +416,8 @@ export interface GameSnapshot {
   stepMode: boolean
   /** The rule for illegal answers as it stands now; the one it started with when absent. */
   illegalPolicy?: IllegalPolicy
+  /** Set while a move that came back sooner than the game's pace is being held. */
+  holding?: boolean
   /** Set when the game will pause once the move being thought about has been played. */
   pausing?: boolean
   fen: string

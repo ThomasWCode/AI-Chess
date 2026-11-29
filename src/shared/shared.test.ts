@@ -383,6 +383,13 @@ describe('computeStats', () => {
     ).toBeNull()
     expect(ratingChange([game(a, a, '1-0', { id: 'x' })], 'x')).toBeNull()
     expect(ratingChange([first], 'no such game')).toBeNull()
+    // A yardstick had its rating before its first game, and has it still.
+    const engine: SeatSpec = { route: 'stockfish', elo: 1320 }
+    const against = ratingChange([game(a, engine, '1-0', { id: 'e' })], 'e')!
+    expect(against.black).toEqual({
+      before: { rating: 1320, deviation: 0 },
+      after: { rating: 1320, deviation: 0 }
+    })
   })
 
   it('averages accuracy over the moves the engine judged, and counts the errors', () => {
