@@ -15,6 +15,11 @@
   color: var(--sound);
 }
 
+.library-more {
+  margin-top: var(--gap-3);
+  color: var(--ink-soft);
+}
+
 .library-bad {
   color: var(--flag);
 }

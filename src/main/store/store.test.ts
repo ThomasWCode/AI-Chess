@@ -310,3 +310,22 @@ describe('series, and what games have cost', () => {
     expect(second.getSetting('kept', false)).toBe(true)
   })
 })
+
+describe('a large library', () => {
+  it('lists every game, not just the newest few hundred', async () => {
+    const s = store()
+    const runner = await played(['f3', 'g4'], ['e5', 'Qh4'])
+    const game = runner.snapshot()
+    for (let i = 0; i < 520; i++) {
+      s.saveGame(
+        { ...game, id: `game-${String(i).padStart(4, '0')}`, createdAt: i },
+        runner.transcripts()
+      )
+    }
+    const listed = s.listGames()
+    expect(listed).toHaveLength(520)
+    // Newest first, and the oldest is still there to be found.
+    expect(listed[0].id).toBe('game-0519')
+    expect(listed[519].id).toBe('game-0000')
+  }, 60_000)
+})

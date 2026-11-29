@@ -265,10 +265,11 @@ export class Store {
     }
   }
 
-  listGames(limit = 500): GameSummary[] {
+  /** Every game, newest first. A row is small, so thousands of them are no burden. */
+  listGames(): GameSummary[] {
     const rows = this.db
-      .prepare('SELECT * FROM games ORDER BY created_at DESC LIMIT ?')
-      .all(limit) as unknown as GameRow[]
+      .prepare('SELECT * FROM games ORDER BY created_at DESC')
+      .all() as unknown as GameRow[]
     return rows.map(toSummary)
   }
 

@@ -17,10 +17,15 @@ const HOW: Record<string, string> = {
   unknown: ''
 }
 
+/** How many rows are drawn before "Show more" is needed. */
+const PAGE = 200
+
 export function Library(props: { onOpen: (id: string) => void }): React.JSX.Element {
   const [games, setGames] = useState<GameSummary[] | null>(null)
   const [filter, setFilter] = useState('')
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null)
+  // Every game is found by the search; only so many rows are drawn at once.
+  const [showing, setShowing] = useState(PAGE)
 
   const load = (): void => {
     window.api.listGames().then(setGames)
@@ -56,7 +61,10 @@ export function Library(props: { onOpen: (id: string) => void }): React.JSX.Elem
           placeholder="Find a player or an opening"
           aria-label="Find a player or an opening"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => {
+            setFilter(e.target.value)
+            setShowing(PAGE)
+          }}
         />
         <span className="controls-gap" />
         <button onClick={bringIn}>Bring in a PGN file…</button>
@@ -95,7 +103,7 @@ export function Library(props: { onOpen: (id: string) => void }): React.JSX.Elem
             </tr>
           </thead>
           <tbody>
-            {shown.map((game) => {
+            {shown.slice(0, showing).map((game) => {
               const live = game.status !== 'finished' && game.status !== 'interrupted'
               return (
                 <tr key={game.id} onClick={() => props.onOpen(game.id)}>
@@ -116,6 +124,12 @@ export function Library(props: { onOpen: (id: string) => void }): React.JSX.Elem
             })}
           </tbody>
         </table>
+      )}
+      {games !== null && shown.length > showing && (
+        <p className="library-more">
+          Showing {showing} of {shown.length} games.{' '}
+          <button onClick={() => setShowing(showing + PAGE)}>Show {PAGE} more</button>
+        </p>
       )}
     </div>
   )
