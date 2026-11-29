@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { channels, type Api, type ApiEvent } from '@shared/ipc'
 import type { SeriesState } from '@shared/series'
-import type { GameView } from '@shared/types'
+import type { GameView, ThinkingText } from '@shared/types'
 
 /** A call to the main process that waits for its answer. */
 function call<K extends Exclude<keyof Api, ApiEvent>>(name: K): Api[K] {
@@ -22,6 +22,7 @@ const api: Api = {
   gameAction: call('gameAction'),
   chat: call('chat'),
   getTranscript: call('getTranscript'),
+  getThinking: call('getThinking'),
   lineFens: call('lineFens'),
   copyText: call('copyText'),
   saveText: call('saveText'),
@@ -41,6 +42,11 @@ const api: Api = {
     const handler = (_event: IpcRendererEvent, view: GameView): void => listener(view)
     ipcRenderer.on(channels.onGameUpdate, handler)
     return () => ipcRenderer.removeListener(channels.onGameUpdate, handler)
+  },
+  onThinking: (listener) => {
+    const handler = (_event: IpcRendererEvent, piece: ThinkingText): void => listener(piece)
+    ipcRenderer.on(channels.onThinking, handler)
+    return () => ipcRenderer.removeListener(channels.onThinking, handler)
   },
   onSeriesUpdate: (listener) => {
     const handler = (_event: IpcRendererEvent, state: SeriesState): void => listener(state)

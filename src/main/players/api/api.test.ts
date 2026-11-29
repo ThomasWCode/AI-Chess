@@ -127,6 +127,40 @@ describe('the Anthropic API', () => {
     expect(reply.costUsd).toBeCloseTo((50 * 0.1 + 5 * 0.5 + 200 * 0.01) / 1e6)
   })
 
+  it('passes on its thinking as it is written, and keeps the conversation as before', async () => {
+    const message = anthropicMessage('MOVE: e4')
+    const listeners: ((piece: string) => void)[] = []
+    const requests: Record<string, unknown>[] = []
+    const client = {
+      messages: {
+        stream: (params: Record<string, unknown>) => {
+          requests.push({ ...params, messages: [...(params.messages as unknown[])] })
+          return {
+            on: (event: string, listener: (piece: string) => void) => {
+              if (event === 'thinking') listeners.push(listener)
+            },
+            finalMessage: async () => {
+              for (const piece of ['e4 takes', ' the centre.']) for (const l of listeners) l(piece)
+              return message
+            }
+          }
+        }
+      }
+    } as unknown as AnthropicLike
+    const session = new AnthropicApiBackend({ model: 'claude-haiku-5-5', client }).openSession({
+      system: 's',
+      persist: true
+    })
+    const said: string[] = []
+    const reply = await session.send('one', undefined, (text) => said.push(text))
+    expect(said).toEqual(['e4 takes', ' the centre.'])
+    expect(reply.reasoningSummary).toBe('e4 takes the centre.')
+    await session.send('two', undefined, () => undefined)
+    // The thinking block goes back whole, signature and all.
+    const sent = requests[1].messages as Anthropic.MessageParam[]
+    expect(sent[1].content).toEqual(message.content)
+  })
+
   it('sends the whole conversation back each turn, the model’s reply unchanged', async () => {
     const first = anthropicMessage('MOVE: e4')
     const { client, requests } = fakeAnthropic([first, anthropicMessage('MOVE: Nf3')])
@@ -287,6 +321,105 @@ describe('the OpenAI API', () => {
     expect(requests[1].previous_response_id).toBe('resp_1')
     expect(requests[2].previous_response_id).toBe('resp_1')
     expect(requests[1].instructions).toBe('s')
+  })
+
+  describe('as it thinks', () => {
+    type Event = Record<string, unknown>
+    /** A response made as the API makes one: its text only in its parts. */
+    const whole = (over: Event = {}): Event => ({
+      ...openAiResponse('resp_9', 'MOVE: Nf3'),
+      output_text: undefined,
+      output: [
+        { type: 'reasoning', summary: [{ type: 'summary_text', text: 'The centre.' }] },
+        { type: 'message', content: [{ type: 'output_text', text: 'MOVE: Nf3' }] }
+      ],
+      ...over
+    })
+    const delta = (text: string, part: number): Event => ({
+      type: 'response.reasoning_summary_text.delta',
+      output_index: 0,
+      summary_index: part,
+      delta: text
+    })
+    const client = (
+      answers: (Event[] | Error)[]
+    ): { client: OpenAiLike; requests: Record<string, unknown>[] } => {
+      const requests: Record<string, unknown>[] = []
+      return {
+        requests,
+        client: {
+          responses: {
+            create: async (params: Record<string, unknown>) => {
+              requests.push(params)
+              const next = answers.shift()!
+              if (next instanceof Error) throw next
+              return (async function* () {
+                yield* next
+              })()
+            }
+          }
+        } as unknown as OpenAiLike
+      }
+    }
+
+    it('passes on the summary, part by part, and reads the whole reply', async () => {
+      const { client: c, requests } = client([
+        [
+          delta('The ', 0),
+          delta('centre.', 0),
+          delta('The knights.', 1),
+          { type: 'response.completed', response: whole() }
+        ],
+        [{ type: 'response.completed', response: whole() }]
+      ])
+      const said: string[] = []
+      const session = new OpenAiApiBackend({
+        model: 'gpt-6-luna',
+        effort: 'low',
+        client: c
+      }).openSession({ system: 's', persist: true })
+      const reply = await session.send('one', undefined, (text) => said.push(text))
+      expect(said.join('')).toBe('The centre.\nThe knights.')
+      expect(reply).toMatchObject({ text: 'MOVE: Nf3', reasoningSummary: 'The centre.' })
+      expect(requests[0]).toMatchObject({ stream: true })
+      // The next message carries on from it.
+      await session.send('two', undefined, () => undefined)
+      expect(requests[1]).toMatchObject({ previous_response_id: 'resp_9' })
+    })
+
+    it('asks again without summaries when the API refuses them', async () => {
+      const refused = new OpenAI.BadRequestError(
+        400,
+        { message: 'Your organization must be verified to generate reasoning summaries.' },
+        'Your organization must be verified to generate reasoning summaries.',
+        new Headers()
+      )
+      const { client: c, requests } = client([
+        refused,
+        [{ type: 'response.completed', response: whole() }]
+      ])
+      const reply = await new OpenAiApiBackend({ model: 'gpt-6-luna', effort: 'low', client: c })
+        .openSession({ system: 's', persist: false })
+        .send('one', undefined, () => undefined)
+      expect(reply.text).toBe('MOVE: Nf3')
+      expect(requests[0]).toMatchObject({ reasoning: { summary: 'auto' } })
+      expect(requests[1].reasoning).toEqual({ effort: 'low' })
+    })
+
+    it('is cut short without an answer, and says when an answer never became whole', async () => {
+      const stop = new AbortController()
+      const { client: c } = client([[delta('The ', 0)], [delta('The ', 0)]])
+      const session = new OpenAiApiBackend({ model: 'gpt-6-luna', client: c }).openSession({
+        system: 's',
+        persist: false
+      })
+      await expect(session.send('one', stop.signal, () => stop.abort())).rejects.toMatchObject({
+        name: 'AbortError'
+      })
+      await expect(session.send('one', undefined, () => undefined)).rejects.toThrow(
+        'before it was whole'
+      )
+    })
   })
 
   it('asks once more without reasoning summaries if the API refuses them, then stops asking', async () => {

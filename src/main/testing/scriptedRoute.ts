@@ -4,7 +4,7 @@
 //
 //   script:Qh5|e4      answers "MOVE: Qh5", then "MOVE: e4", then the first legal move it is
 //                      shown each turn (so seat it at the "board and legal moves" level)
-//   script:wait        thinks until it is stopped
+//   script:wait        says what it is thinking, and thinks until it is stopped
 
 import type { LlmBackend, LlmReply, LlmSession } from '../players/types'
 
@@ -25,8 +25,19 @@ export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
     .split('|')
     .filter((part) => part.length > 0)
   const session: LlmSession = {
-    send: (message, signal) =>
+    send: (message, signal, onThinking) =>
       new Promise<LlmReply>((resolve, reject) => {
+        if (script[0] === 'wait') {
+          const pieces = ['The centre first', ', and then the knights.']
+          pieces.forEach((piece, at) =>
+            setTimeout(
+              () => {
+                if (!signal?.aborted) onThinking?.(piece)
+              },
+              100 * (at + 1)
+            )
+          )
+        }
         const timer = setTimeout(() => {
           // Something said by the organiser is answered in words; anything else is a turn.
           const talk = /organiser|side conversation/i.test(message)

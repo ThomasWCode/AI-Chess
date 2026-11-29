@@ -15,6 +15,7 @@ import type {
   ChatMode,
   LlmBackend,
   LlmSession,
+  OnThinking,
   Player,
   PlayerAnswer,
   TranscriptEntry,
@@ -86,7 +87,11 @@ export class LlmPlayer implements Player {
     }
   }
 
-  async requestMove(turn: TurnRequest, signal: AbortSignal): Promise<PlayerAnswer> {
+  async requestMove(
+    turn: TurnRequest,
+    signal: AbortSignal,
+    onThinking?: OnThinking
+  ): Promise<PlayerAnswer> {
     let session: LlmSession
     let message: string
     if (this.level === 'blind') {
@@ -104,8 +109,8 @@ export class LlmPlayer implements Player {
     this.record('app', turn.retry ? 'retry' : 'turn', message, turn.moves.length)
     const reply =
       this.level === 'blind'
-        ? await this.inTurn(() => session.send(message, signal))
-        : await session.send(message, signal)
+        ? await this.inTurn(() => session.send(message, signal, onThinking))
+        : await session.send(message, signal, onThinking)
     this.record('model', 'reply', reply.text, turn.moves.length)
     // Counted only once the message has gone, so a cancelled request is told again in full.
     if (this.level === 'blind') this.told = turn.moves.length

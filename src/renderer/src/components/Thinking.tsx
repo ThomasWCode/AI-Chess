@@ -11,7 +11,8 @@ import {
   type MoveRecord,
   type TranscriptEntry
 } from '@shared/types'
-import { classMark, duration, money, tokens } from '../lib/format'
+import { classMark, clock, duration, money, tokens } from '../lib/format'
+import { useNow, useThinking } from '../lib/hooks'
 import { transcriptText } from '../lib/transcript'
 import { CopyButton } from './CopyButton'
 import { Verdict, type OnLine } from './Eval'
@@ -169,6 +170,35 @@ function Card(props: {
   )
 }
 
+/** The move being thought about: the clock, and what the model says as it thinks. */
+function LiveCard(props: { game: GameSnapshot; text: string }): React.JSX.Element | null {
+  const { game, text } = props
+  const thinking = game.thinking
+  const now = useNow(Boolean(thinking))
+  if (!thinking) return null
+  const seat = thinking.color === 'w' ? game.white : game.black
+  if (!isLlmRoute(seat.spec.route)) return null
+  return (
+    <article className="card card-live" data-color={thinking.color} data-whole>
+      <header>
+        <span className="card-who">
+          {seatTitle(seat.spec)}, {colorName(thinking.color)}, thinking
+        </span>
+        <span className="card-clock">{clock(now - thinking.since)}</span>
+      </header>
+      {text ? (
+        <pre className="card-thinking">{text}</pre>
+      ) : (
+        <p className="card-facts">
+          {seat.spec.route === 'claude-cli'
+            ? 'The Claude CLI says nothing while it thinks.'
+            : 'Nothing of its thinking has come yet.'}
+        </p>
+      )}
+    </article>
+  )
+}
+
 /** A route that gives no summary of its thinking, said once. */
 function silentRoutes(game: GameSnapshot): string | null {
   const silent = (['w', 'b'] as Color[]).filter(
@@ -223,6 +253,13 @@ export function ThinkingPanel(props: {
     list.current?.querySelector(`#card-${shown}`)?.scrollIntoView({ block: 'nearest' })
   }, [shown, props.atLatest])
 
+  const live = useThinking(game.id, game.thinking?.since)
+  useLayoutEffect(() => {
+    if (props.atLatest && following.current && list.current) {
+      list.current.scrollTop = list.current.scrollHeight
+    }
+  }, [live, game.thinking, props.atLatest])
+
   const seatOf = (color: Color): GameSnapshot['white'] => (color === 'w' ? game.white : game.black)
   const moves = game.moves.filter((move) => side === 'both' || move.color === side)
   const note = silentRoutes(game)
@@ -260,7 +297,7 @@ export function ThinkingPanel(props: {
           following.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24
         }}
       >
-        {!moves.length && <p className="sheet-empty">No moves yet.</p>}
+        {!moves.length && !game.thinking && <p className="sheet-empty">No moves yet.</p>}
         {moves.map((move) => (
           <Card
             key={`${move.ply}:${move.uci}`}
@@ -276,6 +313,9 @@ export function ThinkingPanel(props: {
             onLine={props.onLine}
           />
         ))}
+        {game.thinking && (side === 'both' || game.thinking.color === side) && (
+          <LiveCard game={game} text={live} />
+        )}
         {last && (side === 'both' || last.color === side) && (
           <article className="card" data-color={last.color} data-whole>
             <header>

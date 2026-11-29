@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { GameSnapshot, GameView } from '@shared/types'
+import { mergeThinking } from '@shared/display'
+import type { GameSnapshot, GameView, ThinkingText } from '@shared/types'
 
 /** The live state of a game: fetched once, then kept current by the main process's updates. */
 export function useGame(id: string | null): GameView | null {
@@ -21,6 +22,40 @@ export function useGame(id: string | null): GameView | null {
   }, [id])
 
   return view && view.game.id === id ? view : null
+}
+
+/** What the model a game is waiting on has said it is thinking, as it comes. */
+export function useThinking(id: string, since: number | undefined): string {
+  const [so, setSo] = useState<Pick<ThinkingText, 'since' | 'text'> | null>(null)
+  useEffect(() => {
+    let stale = false
+    let held: Pick<ThinkingText, 'since' | 'text'> | null = null
+    const put = (next: Pick<ThinkingText, 'since' | 'text'>): void => {
+      held = next
+      setSo(next)
+    }
+    // What came before this window was listening.
+    const ask = (): void => {
+      window.api.getThinking(id).then((whole) => {
+        if (stale || !whole) return
+        if (held?.since === whole.since && held.text.length >= whole.text.length) return
+        put(whole)
+      })
+    }
+    ask()
+    const off = window.api.onThinking((piece) => {
+      if (piece.id !== id) return
+      const merged = mergeThinking(held, piece)
+      if (merged) put(merged)
+      else ask()
+    })
+    return () => {
+      stale = true
+      off()
+    }
+  }, [id])
+  // Text from a request that is over belongs to nothing.
+  return so && so.since === since ? so.text : ''
 }
 
 /** The games being played now, kept current by the main process's updates. Newest first. */

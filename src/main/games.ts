@@ -12,6 +12,7 @@ import {
   type IllegalPolicy,
   type Outcome,
   type SeatSpec,
+  type ThinkingText,
   type TranscriptEntry
 } from '@shared/types'
 import { GameRunner } from './core/gameRunner'
@@ -31,6 +32,8 @@ export interface GameManagerDeps {
   onSpentAfterEnd?: (game: GameSnapshot, seriesId?: string) => void
   /** Called with a game as it starts and after every change to it, for the engine to keep up with. */
   onChange?: (game: GameSnapshot, seriesId?: string) => void
+  /** Called with each piece of what a model says it is thinking. */
+  onThinking?: (piece: Omit<ThinkingText, 'at'>) => void
   /** Called when a game has been deleted. */
   onRemoved?: (id: string) => void
   /** How many of a game's positions the engine has still to look at properly. */
@@ -124,6 +127,7 @@ export class GameManager {
       this.deps.onUpdate(this.toView(runner.snapshot()))
     })
     runner.onMove((_move, game) => save(game))
+    runner.onThinking((piece) => this.deps.onThinking?.(piece))
     const opening = runner.snapshot()
     save(opening)
     // The moves of an opening are looked at by the engine too, so the graph starts at move one.
