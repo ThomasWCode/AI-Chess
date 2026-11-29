@@ -142,21 +142,35 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
       const stats = color === 'w' ? white : black
       const seat = color === 'w' ? game.white : game.black
       stats.games++
-      stats.thinkingMs += seat.thinkingMs
+      // The whole of what the seat cost, talk with it included: that is what was spent.
       stats.costUsd += seat.costUsd
-      stats.inputTokens += seat.usage?.inputTokens ?? 0
-      stats.outputTokens += seat.usage?.outputTokens ?? 0
+
+      // Time and tokens are added up from the moves and the answers that led to them, not
+      // from the seat's totals, which also hold any conversation with the model.
+      const spent = (answer: {
+        durationMs?: number
+        usage?: { inputTokens: number; outputTokens: number }
+      }): void => {
+        stats.thinkingMs += answer.durationMs ?? 0
+        stats.inputTokens += answer.usage?.inputTokens ?? 0
+        stats.outputTokens += answer.usage?.outputTokens ?? 0
+      }
 
       let own = 0
       let firstIllegalAfter: number | undefined
       for (const move of game.moves) {
-        if (move.color !== color || move.source !== 'player') continue
+        if (move.color !== color) continue
+        // Illegal answers belong to whoever gave them, even when the move that followed was
+        // made for it by the admin.
         if (move.attempts.length) {
           stats.illegalAnswers += move.attempts.length
           firstIllegalAfter ??= own
+          for (const attempt of move.attempts) spent(attempt)
         }
+        if (move.source !== 'player') continue
         own++
         stats.moves++
+        spent(move)
         const verdict = move.eval
         if (verdict?.accuracy !== undefined) {
           stats.judgedMoves++
@@ -169,6 +183,7 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
       // The turn a game was forfeited on has its illegal answers, but no move.
       if (game.unplayedAttempts?.color === color) {
         stats.illegalAnswers += game.unplayedAttempts.attempts.length
+        for (const attempt of game.unplayedAttempts.attempts) spent(attempt)
         firstIllegalAfter ??= own
         stats.forfeits++
       }
@@ -178,7 +193,8 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
       }
     }
 
-    if (!isRated(game) || !game.result) continue
+    // A game a competitor played against itself has no result worth counting for it.
+    if (!isRated(game) || !game.result || white === black) continue
     const whiteScore = game.result === '1-0' ? 1 : game.result === '0-1' ? 0 : 0.5
     ratedGames.push({ white: white.key, black: black.key, whiteScore })
     white.rated++

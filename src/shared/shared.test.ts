@@ -168,7 +168,7 @@ describe('computeStats', () => {
     const bent = game(a, b, '1-0', { flags: { illegalPlayed: true } })
     const report = computeStats([bent])
     const first = report.competitors.find((c) => c.key === competitorKey(a))!
-    expect(first).toMatchObject({ rated: 0, won: 0, games: 1, costUsd: 0.01, thinkingMs: 2000 })
+    expect(first).toMatchObject({ rated: 0, won: 0, games: 1, costUsd: 0.01 })
     expect(report).toMatchObject({ games: 1, rated: 0 })
   })
 
@@ -236,5 +236,54 @@ describe('computeStats', () => {
     const aWins = pair.a === competitorKey(a) ? pair.aWins : pair.bWins
     const bWins = pair.a === competitorKey(a) ? pair.bWins : pair.aWins
     expect({ aWins, bWins, draws: pair.draws }).toEqual({ aWins: 1, bWins: 1, draws: 1 })
+  })
+})
+
+describe('edges found in review', () => {
+  const a = model('a')
+  const b = model('b')
+  const attempt = {
+    moveText: 'Qh5',
+    reason: 'not-legal' as const,
+    outcome: 'played-anyway' as const,
+    durationMs: 400,
+    usage: { inputTokens: 30, outputTokens: 3 }
+  }
+
+  it('leave a rating alone when a competitor plays itself', () => {
+    const ratings = rateAll([{ white: 'same', black: 'same', whiteScore: 1 }])
+    expect(ratings.size).toBe(0)
+    const report = computeStats([game(a, a, '1-0')])
+    const only = report.competitors[0]
+    expect(only).toMatchObject({ rated: 0, won: 0, lost: 0, rating: 1500 })
+    expect(report.headToHead).toHaveLength(0)
+    // It still played, and how it played is still counted.
+    expect(only.games).toBe(2)
+  })
+
+  it('count illegal answers that ended with the admin making the move', () => {
+    const report = computeStats([
+      game(a, b, '1-0', { flags: { adminAltered: true } }, [
+        { source: 'admin', attempts: [attempt] } // White's move, made by hand after its illegal answer
+      ])
+    ])
+    const first = report.competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ illegalAnswers: 1, gamesWithIllegal: 1, moves: 0 })
+    expect(first.movesBeforeFirstIllegal).toBe(0)
+  })
+
+  it('take time and tokens from the moves, not from talk with the model', () => {
+    const played = game(a, b, '1-0', {}, [
+      { durationMs: 1000, usage: { inputTokens: 100, outputTokens: 10 }, attempts: [attempt] },
+      {}
+    ])
+    // The seat's own totals are far larger: a long conversation was had after the game.
+    played.white.usage = { inputTokens: 90_000, outputTokens: 9_000 }
+    played.white.thinkingMs = 600_000
+    played.white.costUsd = 2
+    const first = computeStats([played]).competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ moves: 1, thinkingMs: 1400, inputTokens: 130, outputTokens: 13 })
+    // What was spent is what was spent, talk included.
+    expect(first.costUsd).toBe(2)
   })
 })

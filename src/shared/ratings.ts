@@ -120,6 +120,9 @@ export function rateAll(
     return rating
   }
   for (const game of games) {
+    // A competitor that played itself both won and lost: the game says nothing about its
+    // strength, and rating it would only keep whichever side was worked out last.
+    if (game.white === game.black) continue
     const white = of(game.white)
     const black = of(game.black)
     // Both are worked out from the ratings before the game, then both are replaced.
