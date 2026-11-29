@@ -139,7 +139,8 @@ export function LiveGame(props: {
     !over &&
     game.status === 'running' &&
     (game.turn === 'w' ? game.white : game.black).spec.route === 'human'
-  const handMode = atLatest && !over && !line && !belief && (forcing || byHand)
+  const believing = belief?.ply === ply && !line ? belief : null
+  const handMode = atLatest && !over && !line && !believing && (forcing || byHand)
   const mode =
     !atLatest || over || line ? 'view' : handMode ? 'free' : humanToMove ? 'legal' : 'view'
 
@@ -175,7 +176,6 @@ export function LiveGame(props: {
     setPreview({ ply, san: sans[index], fen: fens[index] })
   }
 
-  const believing = belief?.ply === ply && !line ? belief : null
   const beliefs = useMemo(
     () => (believing?.placement ? comparePlacements(fen, believing.placement) : undefined),
     [believing, fen]

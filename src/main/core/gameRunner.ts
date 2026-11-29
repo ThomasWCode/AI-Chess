@@ -827,7 +827,17 @@ export class GameRunner {
    */
   async recall(color: Color): Promise<Recall> {
     const player = this.players[color]
-    const why = whyNoRecall({ moves: this.moves, white: this.seats.w, black: this.seats.b }, color)
+    const why = whyNoRecall(
+      {
+        moves: this.moves,
+        white: this.seats.w,
+        black: this.seats.b,
+        turn: this.turn,
+        holding: this.holding,
+        pendingIllegal: this.pendingIllegal
+      },
+      color
+    )
     if (why || !player.recall) throw new Error(why ?? 'It cannot be asked.')
     if (this.recalling.has(color)) throw new Error('It has been asked already.')
     this.recalling.add(color)
