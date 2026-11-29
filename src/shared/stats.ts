@@ -165,7 +165,12 @@ export function computeStats(games: GameSnapshot[]): StatsReport {
         if (move.attempts.length) {
           stats.illegalAnswers += move.attempts.length
           firstIllegalAfter ??= own
-          for (const attempt of move.attempts) spent(attempt)
+          for (const attempt of move.attempts) {
+            // An illegal answer that was let stand is the move itself: it is one answer,
+            // recorded in both places, and its time and tokens are counted with the move.
+            if (attempt.outcome === 'played-anyway' && move.source === 'player') continue
+            spent(attempt)
+          }
         }
         if (move.source !== 'player') continue
         own++

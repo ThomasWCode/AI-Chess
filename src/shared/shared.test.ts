@@ -245,7 +245,7 @@ describe('edges found in review', () => {
   const attempt = {
     moveText: 'Qh5',
     reason: 'not-legal' as const,
-    outcome: 'played-anyway' as const,
+    outcome: 'retried' as const,
     durationMs: 400,
     usage: { inputTokens: 30, outputTokens: 3 }
   }
@@ -285,5 +285,47 @@ describe('edges found in review', () => {
     expect(first).toMatchObject({ moves: 1, thinkingMs: 1400, inputTokens: 130, outputTokens: 13 })
     // What was spent is what was spent, talk included.
     expect(first.costUsd).toBe(2)
+  })
+})
+
+describe('an illegal answer that was let stand', () => {
+  it('has its time and tokens counted once, and is still an illegal answer', () => {
+    const answer = { durationMs: 900, usage: { inputTokens: 200, outputTokens: 20 } }
+    const stood = game(model('a'), model('b'), '1-0', { flags: { illegalPlayed: true } }, [
+      {
+        legal: false,
+        ...answer,
+        attempts: [{ moveText: 'Qh5', reason: 'not-legal', outcome: 'played-anyway', ...answer }]
+      }
+    ])
+    const first = computeStats([stood]).competitors.find(
+      (c) => c.key === competitorKey(model('a'))
+    )!
+    expect(first).toMatchObject({
+      illegalAnswers: 1,
+      moves: 1,
+      thinkingMs: 900,
+      inputTokens: 200,
+      outputTokens: 20
+    })
+  })
+
+  it('still counts an earlier answer that was refused before the one let stand', () => {
+    const refused = { durationMs: 500, usage: { inputTokens: 100, outputTokens: 10 } }
+    const answer = { durationMs: 900, usage: { inputTokens: 200, outputTokens: 20 } }
+    const stood = game(model('a'), model('b'), '1-0', { flags: { illegalPlayed: true } }, [
+      {
+        legal: false,
+        ...answer,
+        attempts: [
+          { moveText: 'Ne5', reason: 'not-legal', outcome: 'retried', ...refused },
+          { moveText: 'Qh5', reason: 'not-legal', outcome: 'played-anyway', ...answer }
+        ]
+      }
+    ])
+    const first = computeStats([stood]).competitors.find(
+      (c) => c.key === competitorKey(model('a'))
+    )!
+    expect(first).toMatchObject({ illegalAnswers: 2, thinkingMs: 1400, inputTokens: 300 })
   })
 })
