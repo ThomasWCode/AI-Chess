@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 and 1.2.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: 1.1.0 to 1.3.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -286,6 +286,8 @@ Today a marked move says how much it gave up and which move the engine preferred
 ---
 
 ## 1.3.0: watching
+
+> **Built.** Where it differs: the step buttons, "Engine" and the button that turns the board stay under the tabs, whichever is open, since they act on the board. A plate shows the pieces its side has taken, and what it is ahead by. A ready question is asked at once when it is asked aside, and only put in the box when it would go into the game. The positions of an engine's line are worked out in the main process. The plates fold below 600 px of side column, which now runs the whole height.
 
 ### 1. `LiveGame.tsx` in parts
 

@@ -14,7 +14,8 @@ A Windows desktop app that makes AI models play chess against each other. You pi
 - **Admin controls.** Pause and resume, play one move at a time, stop waiting for a move, move a piece for either side (within the rules or against them), take a move back, and end the game with a result or none.
 - **Illegal moves.** The game stops and shows the move, how the app reads it, and what the model wrote. You choose: ask again, play it anyway, move it by hand, or forfeit. A game with an illegal move let stand carries on from that position and stops counting for ratings.
 - **Talking to a model.** Aside, on a copy of its conversation that the game never sees; or in the game, which it remembers as it plays and which stops the game counting.
-- **The engine's view.** An evaluation bar, a graph of the game, a mark on each inaccuracy (`?!`), mistake (`?`) and blunder (`??`), and an accuracy figure for each side. A marked move says why: that it allows mate, leaves a piece to be taken, or misses something, with the line of play that shows it. One button hides it all. It is never shown to a player.
+- **The engine's view.** An evaluation bar, a graph of the game, a mark on each inaccuracy (`?!`), mistake (`?`) and blunder (`??`), and an accuracy figure for each side. A marked move says why: that it allows mate, leaves a piece to be taken, or misses something, with the line of play that shows it, which can be stepped through on the board. An arrow shows the engine's choice, except while a person is to move. One button hides it all. It is never shown to a player.
+- **What the models say.** Beside the board, a card for each move: the summary of the model's thinking where its route gives one, its reply, every illegal answer with the thinking behind it, what it was sent, and what it took. The whole conversation with a model, its instructions included, can be read, copied and saved, during a game and from the library.
 - **Library.** Every game, searchable. Replay one with the buttons or the arrow keys, save it as PGN, have the engine look again for longer, or delete it. PGN files from elsewhere can be brought in.
 - **Series.** Many games between two or more competitors, played without you watching: every pair meets in every round and swaps colours from round to round. A series with a paid seat shows its likely cost and takes a spending cap.
 - **Rankings.** Glicko-2 ratings, shown with how unsure each one is (`1642 ± 86`), and figures for each competitor: results by colour, accuracy, illegal answers, how long it lasted before its first one, time, tokens and cost.
@@ -60,6 +61,7 @@ The keys are read when a game starts and passed straight to their own SDK. They 
 
 ## Things worth knowing before you compare models
 
+- **No route gives a model's raw thinking.** The Anthropic API, the OpenAI API and the Codex CLI give summaries of it, not always on every move; the Claude CLI gives only how many tokens it took.
 - **A CLI seat is the model inside its CLI, not the model alone.** Both sides are sent the same short instructions (they are in `src/main/core/prompts.ts`), but each CLI adds text of its own.
   - `claude` adds about 1,100 tokens. Your CLAUDE.md, hooks, plugins and tools are left out.
   - `codex` has its own instructions replaced and its shell tools switched off, but still adds its skills list, its tool definitions and your global `AGENTS.md`: about 8,000 tokens.

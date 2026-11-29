@@ -350,8 +350,14 @@
   clip-path: inset(50%);
 }
 
-@container side (max-height: 640px) {
+/* Folded, a plate is one line, and the conversation is opened from the Thinking tab. */
+@container side (max-height: 600px) {
+  .plate-taken,
   .plate-said {
+    display: none;
+  }
+
+  .plate-clock small {
     display: none;
   }
 }
