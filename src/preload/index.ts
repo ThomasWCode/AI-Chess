@@ -17,6 +17,7 @@ const api: Api = {
   openDataFolder: call('openDataFolder'),
   listModels: call('listModels'),
   startGame: call('startGame'),
+  unpricedModels: call('unpricedModels'),
   getGame: call('getGame'),
   listActiveGames: call('listActiveGames'),
   gameAction: call('gameAction'),

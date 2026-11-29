@@ -366,6 +366,90 @@ describe('admin controls', () => {
   })
 })
 
+describe('a spending cap', () => {
+  // Every answer of the stand-in player costs $0.002.
+  it('pauses the game once it is reached, says so, and goes on when it is raised', async () => {
+    const { runner, white } = game(['e4', 'd4'], ['e5'], { budgetUsd: 0.004, maxPlies: 3 })
+    void runner.run()
+    const capped = await until(runner, (s) => s.capped === true)
+    expect(capped).toMatchObject({
+      status: 'paused',
+      statusNote: 'The spending cap of $0.0040 was reached ($0.0040 spent). Raise it to carry on.'
+    })
+    expect(capped.moves).toHaveLength(2)
+    expect(white.turns).toHaveLength(1)
+    // Neither resuming nor a step gets round it, and nor does a cap that is still too low.
+    runner.resume()
+    runner.step()
+    runner.setBudget(0.003)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(runner.snapshot().capped).toBe(true)
+    expect(white.turns).toHaveLength(1)
+    runner.setBudget(1)
+    const end = await until(runner, (s) => s.status === 'finished')
+    expect(end.moves).toHaveLength(3)
+    expect(end).toMatchObject({ budgetUsd: 1, capped: undefined })
+    expect(isRated(end)).toBe(true)
+  })
+
+  it('holds an answer that would be asked for again', async () => {
+    const { runner, white } = game(['Qh5', 'e4'], [], {
+      budgetUsd: 0.002,
+      maxPlies: 1,
+      illegalPolicy: { mode: 'auto', retries: 3 }
+    })
+    void runner.run()
+    await until(runner, (s) => s.capped === true)
+    expect(white.turns).toHaveLength(1)
+    runner.setBudget(1)
+    const end = await until(runner, (s) => s.status === 'finished')
+    // The answer refused before the cap is still with the move.
+    expect(end.moves[0]).toMatchObject({ san: 'e4', attempts: [{ moveText: 'Qh5' }] })
+  })
+
+  it('counts what is said to a model', async () => {
+    const { runner, black } = game(['e4', 'd4'], ['e5'], { budgetUsd: 0.01, maxPlies: 4 })
+    const seat = black as unknown as { chat: () => Promise<{ text: string; costUsd: number }> }
+    seat.chat = async () => ({ text: 'Because.', costUsd: 0.02 })
+    runner.pause()
+    void runner.run()
+    await until(runner, (s) => s.status === 'paused')
+    await runner.chat('b', 'Why?', 'side')
+    runner.resume()
+    expect((await until(runner, (s) => s.capped === true)).moves).toHaveLength(0)
+    runner.abort()
+  })
+
+  it('lets the admin move, take back and end the game while it waits', async () => {
+    const { runner, black } = game(['e4'], ['e5'], { budgetUsd: 0.002 })
+    const running = runner.run()
+    await until(runner, (s) => s.capped === true)
+    runner.forceMove({ from: 'd7', to: 'd5' })
+    await until(runner, (s) => s.moves.length === 2)
+    expect(runner.takeBack()).toEqual({ ok: true })
+    expect(runner.snapshot().moves).toHaveLength(1)
+    expect(black.turns).toHaveLength(0)
+    runner.abort()
+    expect(await running).toMatchObject({ status: 'interrupted', capped: undefined })
+  })
+
+  it('drops a turn it was held in when the admin moves instead', async () => {
+    const { runner, white, black } = game(['Qh5', 'Qh6'], ['e5'], {
+      budgetUsd: 0.002,
+      illegalPolicy: { mode: 'auto', retries: 3 }
+    })
+    void runner.run()
+    await until(runner, (s) => s.capped === true)
+    runner.forceMove({ from: 'e2', to: 'e4' })
+    runner.setBudget(1)
+    const after = await until(runner, (s) => s.moves.length === 2)
+    expect(after.moves.map((m) => `${m.san}:${m.source}`)).toEqual(['e4:admin', 'e5:player'])
+    expect(white.turns).toHaveLength(1)
+    expect(black.turns).toHaveLength(1)
+    runner.abort()
+  })
+})
+
 describe('asking where the pieces are', () => {
   it('keeps the answer with the game, counts its cost, and leaves the game counting', async () => {
     const blind = modelSeat({ infoLevel: 'blind' })

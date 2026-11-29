@@ -73,6 +73,11 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+/** Dollars to the cent, or with enough places to show a fraction of one. */
+function dollars(usd: number): string {
+  return `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`
+}
+
 /** Why the request to a player was cut short. */
 type Interruption = 'force' | 'cancel' | 'stop' | 'take-back'
 
@@ -107,6 +112,8 @@ export class GameRunner {
   private stepMode: boolean
   private illegalPolicy: IllegalPolicy
   private holding = false
+  private budgetUsd: number | undefined
+  private capped = false
   private steps = 0
   private wake: (() => void) | null = null
   private current: AbortController | null = null
@@ -132,6 +139,7 @@ export class GameRunner {
     this.fen = this.startFen
     this.stepMode = config.stepMode
     this.illegalPolicy = config.illegalPolicy
+    this.budgetUsd = config.budgetUsd
     this.seats = {
       w: this.newSeat(config.white),
       b: this.newSeat(config.black)
@@ -192,6 +200,8 @@ export class GameRunner {
       stepMode: this.stepMode,
       illegalPolicy: this.illegalPolicy,
       holding: this.holding || undefined,
+      budgetUsd: this.budgetUsd,
+      capped: this.capped || undefined,
       pausing: (this.paused && this.status !== 'paused' && !this.over) || undefined,
       fen: this.fen,
       startFen: this.startFen,
@@ -286,6 +296,7 @@ export class GameRunner {
 
   /** Holds the game while it is paused, or in step mode until the admin allows a move. */
   private async gate(): Promise<void> {
+    await this.underCap()
     while (!this.over && this.steps === 0 && (this.paused || this.stepMode)) {
       // The way to wake the game exists before anyone is told it is paused.
       const woken = new Promise<void>((resolve) => (this.wake = resolve))
@@ -296,6 +307,30 @@ export class GameRunner {
       await woken
     }
     if (this.steps > 0) this.steps--
+    if (!this.over) this.set('running')
+  }
+
+  private get spent(): number {
+    return this.seats.w.costUsd + this.seats.b.costUsd
+  }
+
+  private get atCap(): boolean {
+    return this.budgetUsd !== undefined && this.spent >= this.budgetUsd
+  }
+
+  /** Holds the game while it has spent its cap, until the cap is raised or the game ends. */
+  private async underCap(): Promise<void> {
+    while (!this.over && this.atCap) {
+      const woken = new Promise<void>((resolve) => (this.wake = resolve))
+      this.capped = true
+      this.set(
+        'paused',
+        `The spending cap of ${dollars(this.budgetUsd!)} was reached (${dollars(this.spent)} spent). Raise it to carry on.`
+      )
+      await woken
+    }
+    if (!this.capped) return
+    this.capped = false
     if (!this.over) this.set('running')
   }
 
@@ -424,7 +459,12 @@ export class GameRunner {
     const attempts: Attempt[] = []
     let retry: RetryFacts | undefined
 
+    const { fen } = this
     for (;;) {
+      // Every request is paid for, an answer asked for again included.
+      await this.underCap()
+      // While it waited the admin may have ended the game, moved for a side or taken one back.
+      if (this.over || this.fen !== fen) return
       const answer = await this.ask(player, color, retry)
 
       if (!answer) {
@@ -634,6 +674,7 @@ export class GameRunner {
     this.result = result
     this.termination = termination
     this.finishedAt = this.now()
+    this.capped = false
     this.pendingIllegal = undefined
     this.thinking = undefined
     this.set(result ? 'finished' : 'interrupted', note)
@@ -700,6 +741,15 @@ export class GameRunner {
     if (policy.mode === 'auto' && this.decide && this.pendingIllegal) {
       this.decide(this.byRule(policy.retries, this.pendingIllegal.attemptNumber))
     }
+    this.changed()
+  }
+
+  /** Moves the spending cap; a game paused at it goes on if that is enough. */
+  setBudget(usd: number): void {
+    if (this.over) return
+    this.budgetUsd = usd
+    this.wake?.()
+    this.wake = null
     this.changed()
   }
 

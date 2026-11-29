@@ -200,6 +200,8 @@ export interface GameConfig {
   stepMode: boolean
   /** A move that comes back sooner than this is held until it has passed, in milliseconds. */
   minMoveMs?: number
+  /** The game pauses when its API calls have cost this many dollars. */
+  budgetUsd?: number
 }
 
 export const DEFAULT_MAX_PLIES = 400
@@ -444,6 +446,10 @@ export interface GameSnapshot {
   stepMode: boolean
   /** The rule for illegal answers as it stands now; the one it started with when absent. */
   illegalPolicy?: IllegalPolicy
+  /** The spending cap as it stands now, in dollars; the one it started with when absent. */
+  budgetUsd?: number
+  /** Set while the game is paused because it has reached its spending cap. */
+  capped?: boolean
   /** Set while a move that came back sooner than the game's pace is being held. */
   holding?: boolean
   /** Set when the game will pause once the move being thought about has been played. */
@@ -596,6 +602,8 @@ export type GameAction =
   | { type: 'decide-illegal'; decision: IllegalDecision }
   /** What is done about illegal answers from here on, one that is waiting included. */
   | { type: 'set-illegal-policy'; policy: IllegalPolicy }
+  /** Moves the spending cap. A game paused at it goes on if that is enough. */
+  | { type: 'set-budget'; budgetUsd: number }
   | { type: 'force-move'; move: SquareMove }
   | { type: 'human-move'; move: SquareMove }
   | { type: 'adjudicate'; result: GameResult }

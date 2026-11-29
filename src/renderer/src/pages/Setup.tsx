@@ -326,6 +326,8 @@ interface SetupChoices {
   stepMode: boolean
   /** The least time a move takes, when fast players are slowed down. */
   paceMs?: number
+  /** The spending cap, when there is one. */
+  budgetUsd?: number
   maxPlies: number
   /** Where the game starts: the usual position, a named opening, or a position typed in. */
   start?: 'usual' | 'opening' | 'position'
@@ -358,6 +360,20 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
     window.api.getRouteStatus().then(setStatus)
   }, [])
 
+  const paid = [choices.white, choices.black].some((s) => s.route.endsWith('-api'))
+  // What a model with no price costs cannot be counted towards a spending cap.
+  const [unpriced, setUnpriced] = useState<string[]>([])
+  const seats = JSON.stringify([choices.white, choices.black])
+  useEffect(() => {
+    let stale = false
+    window.api.unpricedModels(JSON.parse(seats) as SeatSpec[]).then((found) => {
+      if (!stale) setUnpriced(found)
+    })
+    return () => {
+      stale = true
+    }
+  }, [seats])
+
   const startFrom = choices.start ?? 'usual'
   const set = (patch: Partial<SetupChoices>): void =>
     setChoices((previous) => ({ ...previous, ...patch }))
@@ -373,6 +389,7 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
       commentary: false,
       stepMode: choices.stepMode,
       ...(choices.paceMs ? { minMoveMs: choices.paceMs } : {}),
+      ...(paid && choices.budgetUsd ? { budgetUsd: choices.budgetUsd } : {}),
       maxPlies: choices.maxPlies
     }
     if (startFrom === 'opening') {
@@ -387,8 +404,6 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
     if (outcome.ok) props.onStarted(outcome.value)
     else setError(outcome.error)
   }
-
-  const paid = [choices.white, choices.black].some((s) => s.route.endsWith('-api'))
 
   return (
     <form
@@ -558,6 +573,39 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
             </small>
           </span>
         </label>
+        {paid && (
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={choices.budgetUsd !== undefined}
+              onChange={(e) => set({ budgetUsd: e.target.checked ? 0.5 : undefined })}
+            />
+            <span>
+              Pause when it has spent ${' '}
+              <input
+                type="number"
+                className="inline-number"
+                min={0.01}
+                step={0.01}
+                aria-label="Spending cap in dollars"
+                disabled={choices.budgetUsd === undefined}
+                value={choices.budgetUsd ?? 0.5}
+                onChange={(e) => set({ budgetUsd: Math.max(0.01, Number(e.target.value) || 0.01) })}
+              />
+              <small>
+                It waits there for you to raise the cap, and goes on counting for ratings. The call
+                that reaches the cap is still paid for.
+              </small>
+              {choices.budgetUsd !== undefined && unpriced.length > 0 && (
+                <small className="field-warn">
+                  {unpriced.join(' and ')} {unpriced.length > 1 ? 'have' : 'has'} no price in
+                  Settings, so what {unpriced.length > 1 ? 'they cost' : 'it costs'} cannot be
+                  counted towards the cap.
+                </small>
+              )}
+            </span>
+          </label>
+        )}
         <label className="choice">
           <input
             type="checkbox"

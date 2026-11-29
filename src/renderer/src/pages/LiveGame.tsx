@@ -231,6 +231,10 @@ export function LiveGame(props: {
   const chattingWith = talkingTo && choices.includes(talkingTo) ? talkingTo : choices[0]
   const spent = game.white.costUsd + game.black.costUsd
   const liveEval = game.moves[ply - 1]?.eval
+  // What the cap is raised to unless another figure is put in: the same again.
+  const [newCap, setNewCap] = useState<number | null>(null)
+  const raised =
+    newCap ?? Math.max((game.budgetUsd ?? 0) * 2, Math.ceil((spent + 0.01) * 100) / 100)
 
   const talk = (color: Color): void => {
     setTalkingTo(color)
@@ -420,7 +424,12 @@ export function LiveGame(props: {
           {game.config.openingName && <span>{game.config.openingName}</span>}
           <span>Move {Number(game.fen.split(' ')[5]) || 1}</span>
           {showEval && liveEval && <strong title="The engine's view">{evalLabel(liveEval)}</strong>}
-          {spent > 0 && <span title="What the game has cost so far">{money(spent)}</span>}
+          {(spent > 0 || game.budgetUsd !== undefined) && (
+            <span title="What the game has cost so far">
+              {money(spent)}
+              {game.budgetUsd !== undefined && ` of ${money(game.budgetUsd)}`}
+            </span>
+          )}
         </p>
       </header>
 
@@ -637,7 +646,31 @@ export function LiveGame(props: {
             {props.context === 'library' && (
               <button onClick={props.onBack}>Back to the library</button>
             )}
-            {game.status === 'paused' ? (
+            {game.capped ? (
+              <form
+                className="raise-cap"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void act({ type: 'set-budget', budgetUsd: raised })
+                  setNewCap(null)
+                }}
+              >
+                <label>
+                  Raise the cap to ${' '}
+                  <input
+                    type="number"
+                    className="inline-number"
+                    min={0.01}
+                    step={0.01}
+                    value={raised}
+                    onChange={(e) => setNewCap(Math.max(0.01, Number(e.target.value) || 0.01))}
+                  />
+                </label>
+                <button className="primary" disabled={raised <= spent}>
+                  Carry on
+                </button>
+              </form>
+            ) : game.status === 'paused' ? (
               game.stepMode ? (
                 <>
                   <button

@@ -385,6 +385,40 @@ try {
     }
   })
 
+  // A game that may spend no more than three answers cost.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const thrifty = await start({
+    white: scripted(''),
+    black: scripted(''),
+    maxPlies: 6,
+    budgetUsd: 0.0012
+  })
+  if (!thrifty.ok) throw new Error(`the capped game did not start: ${thrifty.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('a game stops at its spending cap, and goes on when it is raised', async () => {
+    const raise = page.getByRole('spinbutton', { name: /Raise the cap/ })
+    await raise.waitFor({ timeout: 20000 })
+    if (!(await text('.game-status-line')).includes('The spending cap of $0.0012 was reached')) {
+      throw new Error('the status does not say so')
+    }
+    if ((await page.locator('.sheet-move').count()) !== 3) {
+      throw new Error('it did not stop when it had spent its cap')
+    }
+    if (!(await text('.game-top')).includes('of $0.0012')) {
+      throw new Error('the top line does not show the cap')
+    }
+    if ((await text('.rail-live')) !== 'Needs you') throw new Error('the rail does not say so')
+    await raise.fill('1')
+    await page.getByRole('button', { name: 'Carry on' }).click()
+    await gameOver()
+    if ((await page.locator('.sheet-move').count()) !== 6) throw new Error('it did not go on')
+    if (await page.getByText('Does not count for ratings').count()) {
+      throw new Error('pausing stopped the game counting')
+    }
+  })
+
   // A model that plays blind and has forgotten its own first move.
   await page.getByRole('button', { name: 'New game' }).click()
   const forgetful = await start({
@@ -516,7 +550,7 @@ try {
     await page.getByRole('button', { name: 'Library', exact: true }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 7) throw new Error(`expected seven games in the library, found ${rows}`)
+    if (rows !== 8) throw new Error(`expected eight games in the library, found ${rows}`)
     await page.locator('.library-table tbody tr').first().click()
     await page.getByRole('button', { name: 'Back to the library' }).waitFor()
     if ((await page.locator('.sheet-move').count()) !== 2)
@@ -528,7 +562,7 @@ try {
     await page.getByRole('button', { name: 'Delete this game for good' }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 6) throw new Error(`expected six games left, found ${rows}`)
+    if (rows !== 7) throw new Error(`expected seven games left, found ${rows}`)
   })
 
   // A series: two competitors, two games, played without anyone watching.

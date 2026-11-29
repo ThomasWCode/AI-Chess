@@ -4,7 +4,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { channels, type Api, type ApiEvent, type AppInfo } from '@shared/ipc'
-import type { SeriesState } from '@shared/series'
+import { isPaidSeat, type SeriesState } from '@shared/series'
 import {
   cleanSettings,
   effectivePrices,
@@ -21,7 +21,7 @@ import { playLine } from './core/rules'
 import { importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
-import { DEFAULT_PRICES } from './players/api/pricing'
+import { DEFAULT_PRICES, priceFor } from './players/api/pricing'
 import { Catalog } from './players/catalog'
 import { ProviderError } from './players/types'
 import { EngineService, locateEngine } from './engine/service'
@@ -245,6 +245,11 @@ app.whenReady().then(() => {
     },
     listModels: (route, refresh) => catalog.models(route, refresh),
     startGame: async (config) => games.start(config),
+    unpricedModels: async (seats) => {
+      const prices = effectivePrices(settings.prices, DEFAULT_PRICES)
+      const models = seats.filter(isPaidSeat).map((seat) => seat.model ?? '')
+      return [...new Set(models)].filter((model) => model && !priceFor(model, prices))
+    },
     getGame: async (id) => games.view(id),
     listActiveGames: async () => games.active(),
     gameAction: async (id, action) => games.act(id, action),
