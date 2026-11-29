@@ -385,6 +385,45 @@ try {
     }
   })
 
+  // A model that plays blind and has forgotten its own first move.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const forgetful = await start({
+    white: {
+      ...scripted('fen=rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR|e4|wait'),
+      infoLevel: 'blind'
+    },
+    black: scripted('e5')
+  })
+  if (!forgetful.ok) throw new Error(`the blind game did not start: ${forgetful.error}`)
+  await page.reload()
+  await page.waitForSelector('.game')
+
+  await check('a model playing blind can be asked where it thinks the pieces are', async () => {
+    await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 2)
+    await page.getByRole('button', { name: 'Ask where it thinks the pieces are' }).click()
+    await page.waitForSelector('.card-recall')
+    const card = await page.locator('.card-recall').textContent()
+    if (!card.includes('4 squares wrong')) throw new Error(`the card says "${card}"`)
+    if (!card.includes('e4: it believes nothing, and there is a white pawn')) {
+      throw new Error('the card does not say what is wrong')
+    }
+    if ((await text('.game-status')).includes('Does not count')) {
+      throw new Error('asking stopped the game counting')
+    }
+    await page.getByRole('button', { name: 'Show what it believes' }).click()
+    await page.waitForFunction(
+      () => document.querySelectorAll('.board square.believed-wrong').length === 4
+    )
+    // The two pawns it believes are still at home, drawn faintly.
+    await page.waitForFunction(
+      () => document.querySelectorAll('.board cg-auto-pieces piece.pawn').length === 2
+    )
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('.board square.believed-wrong'))
+    await page.getByRole('tab', { name: 'Moves' }).click()
+  })
+  await endGame('No result')
+
   // A game in which a model thinks for as long as it is left to.
   await page.getByRole('button', { name: 'New game' }).click()
   const waiting = await start({ white: scripted('wait'), black: scripted('wait') })
@@ -477,7 +516,7 @@ try {
     await page.getByRole('button', { name: 'Library', exact: true }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 6) throw new Error(`expected six games in the library, found ${rows}`)
+    if (rows !== 7) throw new Error(`expected seven games in the library, found ${rows}`)
     await page.locator('.library-table tbody tr').first().click()
     await page.getByRole('button', { name: 'Back to the library' }).waitFor()
     if ((await page.locator('.sheet-move').count()) !== 2)
@@ -489,7 +528,7 @@ try {
     await page.getByRole('button', { name: 'Delete this game for good' }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 5) throw new Error(`expected five games left, found ${rows}`)
+    if (rows !== 6) throw new Error(`expected six games left, found ${rows}`)
   })
 
   // A series: two competitors, two games, played without anyone watching.
