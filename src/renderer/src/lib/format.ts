@@ -1,4 +1,6 @@
+import { colorName } from '@shared/types'
 import type {
+  Color,
   GameSnapshot,
   MoveClass,
   MoveEval,
@@ -119,4 +121,15 @@ export function dateTime(ms: number): string {
     hour: '2-digit',
     minute: '2-digit'
   })
+}
+
+export const STOPS_COUNTING = 'The game stops counting for ratings.'
+
+/** Whose turn a person is told it is: theirs, unless both seats are people. */
+export function turnWords(game: GameSnapshot, color: Color): string {
+  const seat = color === 'w' ? game.white : game.black
+  const opponent = color === 'w' ? game.black : game.white
+  return seat.spec.route === 'human' && opponent.spec.route !== 'human'
+    ? 'Your move'
+    : `${colorName(color)} to move`
 }
