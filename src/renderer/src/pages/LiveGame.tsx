@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { barView, whyNoTakeBack } from '@shared/display'
+import { barView, materialLead, piecesTaken, whyNoTakeBack } from '@shared/display'
 import {
   colorName,
   isLlmRoute,
@@ -13,18 +13,22 @@ import {
 } from '@shared/types'
 import { Board, type BoardArrow } from '../components/Board'
 import { ChatPanel } from '../components/Chat'
-import { EvalBar, EvalGraph } from '../components/Eval'
+import { ConversationDialog } from '../components/Conversation'
+import { EvalBar, EvalGraph, type OnLine } from '../components/Eval'
 import { IllegalPanel, type Act } from '../components/IllegalPanel'
 import { KeysDialog } from '../components/Keys'
 import { Menu } from '../components/Menu'
 import { MoveDetail } from '../components/MoveDetail'
 import { MoveSheet } from '../components/MoveSheet'
 import { SeatPlate } from '../components/SeatPlate'
+import { SidePanel, type SideTab } from '../components/SidePanel'
+import { ThinkingPanel } from '../components/Thinking'
 import { useNow, useStored } from '../lib/hooks'
 import {
   bentReason,
   clock,
   evalLabel,
+  money,
   resultLine,
   scoreWord,
   unratedReason,
@@ -82,7 +86,12 @@ export function LiveGame(props: {
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [tab, setTab] = useStored<SideTab>('side-tab', 'moves')
   const [talkingTo, setTalkingTo] = useState<Color | null>(null)
+  const [conversation, setConversation] = useState<Color | null>(null)
+  // A position of the engine's line, shown in place of the game's. It belongs to the move it was
+  // opened from, and lapses when another is shown.
+  const [preview, setPreview] = useState<{ ply: number; san: string; fen: string } | null>(null)
   const now = useNow(game.status === 'waiting-for-limit')
 
   const pendingKey = game.pendingIllegal
@@ -109,24 +118,41 @@ export function LiveGame(props: {
   const ply = shown !== null && shown <= latest ? shown : latest
   const atLatest = ply === latest
   const move = ply > 0 ? game.moves[ply - 1] : undefined
-  const fen = move ? move.fenAfter : game.startFen
+  const line = preview?.ply === ply ? preview : null
+  const fen = line ? line.fen : move ? move.fenAfter : game.startFen
   const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
 
   const humanToMove =
     !over &&
     game.status === 'running' &&
     (game.turn === 'w' ? game.white : game.black).spec.route === 'human'
-  const handMode = atLatest && !over && (forcing || byHand)
-  const mode = !atLatest || over ? 'view' : handMode ? 'free' : humanToMove ? 'legal' : 'view'
+  const handMode = atLatest && !over && !line && (forcing || byHand)
+  const mode =
+    !atLatest || over || line ? 'view' : handMode ? 'free' : humanToMove ? 'legal' : 'view'
 
+  // The engine's choice where the game stands, never while a person is to move in it.
+  const personToMove = !over && (game.turn === 'w' ? game.white : game.black).spec.route === 'human'
+  const next = game.moves[ply]
+  const best =
+    showEval && !line && !personToMove
+      ? (move?.eval?.nextBest ?? (next?.legal ? next.eval?.bestMove : undefined))
+      : undefined
+  const reading = atLatest && !line ? game.pendingIllegal?.reading : undefined
   const arrows = useMemo<BoardArrow[]>(() => {
-    const reading = game.pendingIllegal?.reading
-    return atLatest && reading ? [{ from: reading.from, to: reading.to, kind: 'flag' }] : []
-  }, [game.pendingIllegal, atLatest])
+    const out: BoardArrow[] = []
+    if (best) out.push({ from: best.slice(0, 2), to: best.slice(2, 4), kind: 'best' })
+    if (reading) out.push({ from: reading.from, to: reading.to, kind: 'flag' })
+    return out
+  }, [reading, best])
   const lastMove = useMemo<[string, string] | undefined>(
-    () => (move ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined),
-    [move]
+    () => (move && !line ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined),
+    [move, line]
   )
+
+  const onLine: OnLine = async (sans, from, index) => {
+    const fens = await window.api.lineFens(from, sans.slice(0, index + 1))
+    if (fens[index]) setPreview({ ply, san: sans[index], fen: fens[index] })
+  }
 
   const onBoardMove = (made: SquareMove): void => {
     if (byHand) void act({ type: 'decide-illegal', decision: { action: 'play', move: made } })
@@ -140,7 +166,6 @@ export function LiveGame(props: {
   const top: Color = other(bottom)
   const unrated = over ? unratedReason(game) : bentReason(game)
   const noTakeBack = whyNoTakeBack(game)
-  const hasModel = isLlmRoute(game.white.spec.route) || isLlmRoute(game.black.spec.route)
 
   // Only a model can be talked to, and only while its game is still in the app's memory:
   // one taken out of the library has no conversation left to continue.
@@ -151,7 +176,42 @@ export function LiveGame(props: {
   const bar = props.engine || game.moves.some((m) => m.eval) ? barView(game, ply) : undefined
   const accuracy = showEval ? gameAccuracy(game.moves) : { w: undefined, b: undefined }
 
+  const taken = piecesTaken(game.moves, ply)
+  const lead = materialLead(move ? move.fenAfter : game.startFen)
+  const choices = (['w', 'b'] as Color[]).filter(talkable)
+  const tabs: SideTab[] = choices.length ? ['moves', 'thinking', 'chat'] : ['moves', 'thinking']
+  const openTab: SideTab = tabs.includes(tab) ? tab : 'moves'
+  const chattingWith = talkingTo && choices.includes(talkingTo) ? talkingTo : choices[0]
+  const spent = game.white.costUsd + game.black.costUsd
+  const liveEval = game.moves[ply - 1]?.eval
+
+  const talk = (color: Color): void => {
+    setTalkingTo(color)
+    setTab('chat')
+  }
+  const plate = (color: Color): React.JSX.Element => {
+    const seat = color === 'w' ? game.white : game.black
+    const ahead = color === 'w' ? lead : -lead
+    return (
+      <SeatPlate
+        color={color}
+        seat={seat}
+        game={game}
+        accuracy={accuracy[color]}
+        onTalk={talkable(color) ? () => talk(color) : undefined}
+        onConversation={
+          isLlmRoute(seat.spec.route) && !game.flags.imported
+            ? () => setConversation(color)
+            : undefined
+        }
+        taken={taken[color]}
+        lead={Math.max(0, ahead)}
+      />
+    )
+  }
+
   const go = (to: number): void => {
+    setPreview(null)
     const target = Math.max(0, Math.min(latest, to))
     setShown(target === latest && !over ? null : target)
   }
@@ -181,11 +241,13 @@ export function LiveGame(props: {
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
     if (event.ctrlKey || event.altKey || event.metaKey) return
     if (document.querySelector('dialog[open]')) return
-    const stepBy = (by: number): void =>
+    const stepBy = (by: number): void => {
+      setPreview(null)
       setShown((current) => {
         const next = Math.max(0, Math.min(latest, (current ?? latest) + by))
         return next === latest && !over ? null : next
       })
+    }
     switch (event.key) {
       case 'ArrowLeft':
         stepBy(-1)
@@ -219,7 +281,9 @@ export function LiveGame(props: {
         setFlipped((was) => !was)
         break
       case 'Escape':
-        if (!over) setShown(null)
+        // Out of the engine's line first, and then back to the live position.
+        if (line) setPreview(null)
+        else if (!over) setShown(null)
         break
       case '?':
         setShowKeys(true)
@@ -261,6 +325,12 @@ export function LiveGame(props: {
         {!over && game.statusNote && game.status === 'running' && (
           <p className="game-status-note">{game.statusNote}</p>
         )}
+        <p className="game-top">
+          {game.config.openingName && <span>{game.config.openingName}</span>}
+          <span>Move {Number(game.fen.split(' ')[5]) || 1}</span>
+          {showEval && liveEval && <strong title="The engine's view">{evalLabel(liveEval)}</strong>}
+          {spent > 0 && <span title="What the game has cost so far">{money(spent)}</span>}
+        </p>
       </header>
 
       <div className="game-board" data-eval={showEval || undefined}>
@@ -284,20 +354,19 @@ export function LiveGame(props: {
           arrows={arrows}
           onMove={onBoardMove}
         />
+        {line && (
+          <div className="game-line" role="status">
+            <p>The engine&apos;s line after {line.san}, not the game.</p>
+            <button title="Back to the game (Escape)" onClick={() => setPreview(null)}>
+              Back to the game
+            </button>
+          </div>
+        )}
       </div>
 
       <aside className="game-side">
-        <SeatPlate
-          color={top}
-          seat={top === 'w' ? game.white : game.black}
-          game={game}
-          accuracy={accuracy[top]}
-          onTalk={talkable(top) ? () => setTalkingTo(top) : undefined}
-        />
+        {plate(top)}
         <IllegalPanel game={game} byHand={byHand} setByHand={setByHand} act={act} />
-        {talkingTo && (
-          <ChatPanel game={game} color={talkingTo} onClose={() => setTalkingTo(null)} />
-        )}
         {!atLatest && !over && (
           <div className="game-back-live">
             <p>
@@ -309,17 +378,38 @@ export function LiveGame(props: {
             </button>
           </div>
         )}
-        {!talkingTo && <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />}
-        {!talkingTo && showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
-        {!talkingTo && showEval && (view.judging ?? 0) > 1 && (
-          <p className="game-behind">The engine is {view.judging} moves behind.</p>
-        )}
-        <div
-          className="game-nav"
-          role="group"
-          aria-label="Step through the moves"
-          data-hidden={talkingTo !== null || undefined}
-        >
+        <SidePanel tabs={tabs} chosen={openTab} onChoose={setTab}>
+          {openTab === 'moves' ? (
+            <>
+              <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />
+              {showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
+              {showEval && (view.judging ?? 0) > 1 && (
+                <p className="game-behind">The engine is {view.judging} moves behind.</p>
+              )}
+              {move && <MoveDetail move={move} game={game} verdict={showEval} onLine={onLine} />}
+            </>
+          ) : openTab === 'thinking' ? (
+            <ThinkingPanel
+              game={game}
+              shown={ply}
+              atLatest={atLatest}
+              marks={showEval}
+              onShow={go}
+              onLine={onLine}
+              onConversation={setConversation}
+            />
+          ) : (
+            chattingWith && (
+              <ChatPanel
+                game={game}
+                color={chattingWith}
+                choices={choices}
+                onChoose={setTalkingTo}
+              />
+            )
+          )}
+        </SidePanel>
+        <div className="game-nav" role="group" aria-label="Step through the moves">
           {/* Signs to look at, words for a screen reader: four long words would not fit the row. */}
           <button
             onClick={() => go(0)}
@@ -372,17 +462,19 @@ export function LiveGame(props: {
           >
             Engine
           </button>
+          <button
+            aria-pressed={flipped}
+            aria-label="Turn the board round"
+            title="Turn the board round (F)"
+            onClick={() => setFlipped(!flipped)}
+          >
+            ⇅
+          </button>
           <button aria-label="Keys" title="The keys (?)" onClick={() => setShowKeys(true)}>
             ?
           </button>
         </div>
-        <SeatPlate
-          color={bottom}
-          seat={bottom === 'w' ? game.white : game.black}
-          game={game}
-          accuracy={accuracy[bottom]}
-          onTalk={talkable(bottom) ? () => setTalkingTo(bottom) : undefined}
-        />
+        {plate(bottom)}
       </aside>
 
       <footer className="game-controls">
@@ -553,15 +645,18 @@ export function LiveGame(props: {
         )}
       </footer>
 
-      <div className="game-detail">
-        {move ? (
-          <MoveDetail move={move} game={game} verdict={showEval} />
-        ) : (
-          <p className="sheet-empty">
-            {hasModel ? 'Choose a move to see what the model wrote.' : 'Choose a move to see it.'}
-          </p>
-        )}
-      </div>
+      <p className="unseen" aria-live="polite">
+        {latest > 0 && atLatest
+          ? `${colorName(game.moves[latest - 1].color)} played ${game.moves[latest - 1].san}.`
+          : ''}
+      </p>
+      {conversation && (
+        <ConversationDialog
+          game={game}
+          color={conversation}
+          onClose={() => setConversation(null)}
+        />
+      )}
       {showKeys && <KeysDialog onClose={() => setShowKeys(false)} />}
     </div>
   )

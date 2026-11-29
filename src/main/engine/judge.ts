@@ -76,6 +76,7 @@ export function judgeMove(
     cp: after.cp,
     mate: after.mate,
     bestMove: before.bestMove,
+    ...(after.bestMove ? { nextBest: after.bestMove } : {}),
     winLoss,
     accuracy: accuracyOf(mine(before), mine(after)),
     class: classOf(winLoss, before.bestMove !== undefined && before.bestMove === playedUci),

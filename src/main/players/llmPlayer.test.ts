@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { saidForMove } from '@shared/display'
+import type { TranscriptEntry } from '@shared/types'
 import { START_FEN, type MoveRecord } from '@shared/types'
 import { legalMoves, playLine } from '../core/rules'
 import { LlmPlayer } from './llmPlayer'
@@ -169,10 +171,58 @@ describe('talking to a player', () => {
     const backend = new ScriptedBackend(['MOVE: e4'])
     const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: false }, () => 1000)
     await player.requestMove(turn([]), signal)
+    // It starts with the instructions the model was really given.
     expect(player.transcript().map((t) => `${t.from}:${t.kind}`)).toEqual([
+      'app:system',
       'app:turn',
       'model:reply'
     ])
+    expect(player.transcript()[0].text).toContain('You are playing a game of chess as White.')
+  })
+
+  it('says which move each line belongs to, a turn asked again included', async () => {
+    const backend = new ScriptedBackend(['MOVE: Qh5', 'MOVE: e4', 'MOVE: d4', 'Because.'])
+    const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: false })
+    await player.requestMove(turn([]), signal)
+    await player.requestMove({ ...turn([]), retry: { moveText: 'Qh5' } }, signal)
+    await player.requestMove(turn(['e4', 'e5']), signal)
+    await player.chat('Why?', 'side', turn(['e4', 'e5']))
+    expect(player.transcript().map((t) => `${t.kind}:${t.ply}`)).toEqual([
+      'system:0',
+      'turn:0',
+      'reply:0',
+      'retry:0',
+      'reply:0',
+      'turn:2',
+      'reply:2',
+      'side-chat:2',
+      'side-chat:2'
+    ])
+    expect(saidForMove(player.transcript(), 1).map((t) => t.kind)).toEqual([
+      'turn',
+      'reply',
+      'retry',
+      'reply'
+    ])
+    expect(saidForMove(player.transcript(), 3).map((t) => t.text)).toContain('MOVE: d4')
+  })
+
+  it('tells a move that was asked for twice from its last asking', () => {
+    const entry = (kind: 'turn' | 'reply', text: string): TranscriptEntry => ({
+      at: 0,
+      from: kind === 'turn' ? 'app' : 'model',
+      kind,
+      text,
+      ply: 0
+    })
+    // Stopped before it answered, and asked again.
+    const said = saidForMove(
+      [entry('turn', 'first'), entry('turn', 'again'), entry('reply', 'e4')],
+      1
+    )
+    expect(said.map((t) => t.text)).toEqual(['again', 'e4'])
+    // Lines kept before move numbers were belong to no move.
+    expect(saidForMove([{ at: 0, from: 'app', kind: 'turn', text: 'old' }], 1)).toEqual([])
   })
 })
 

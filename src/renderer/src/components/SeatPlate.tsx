@@ -8,10 +8,21 @@ import {
   seatTitle,
   type Color,
   type GameSnapshot,
+  type Piece,
   type SeatState
 } from '@shared/types'
 import { useNow } from '../lib/hooks'
 import { clock, seatCost, tokens, turnWords } from '../lib/format'
+
+const GLYPHS: Record<Piece, string> = { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟︎' }
+
+const PIECE_WORDS: Record<Piece, string> = {
+  q: 'queen',
+  r: 'rook',
+  b: 'bishop',
+  n: 'knight',
+  p: 'pawn'
+}
 
 export function SeatPlate(props: {
   color: Color
@@ -21,6 +32,11 @@ export function SeatPlate(props: {
   accuracy?: number
   /** Opens a conversation with this seat; absent for a seat that cannot be talked to. */
   onTalk?: () => void
+  /** Opens everything said to and by this seat; absent for a seat with nothing kept. */
+  onConversation?: () => void
+  /** The pieces this side has taken, and how many points it is ahead by, if it is. */
+  taken: Piece[]
+  lead: number
 }): React.JSX.Element {
   const { color, seat, game } = props
   const thinking = game.thinking?.color === color ? game.thinking : undefined
@@ -83,6 +99,7 @@ export function SeatPlate(props: {
         </div>
         <div className="plate-clock" title="Time spent thinking so far">
           {clock(elapsed)}
+          {thinking && <small title="Time spent on this move">{clock(now - thinking.since)}</small>}
         </div>
         {props.onTalk && (
           <button className="plate-talk" onClick={props.onTalk}>
@@ -90,6 +107,19 @@ export function SeatPlate(props: {
           </button>
         )}
       </div>
+      {(props.taken.length > 0 || props.lead > 0) && (
+        <p
+          className="plate-taken"
+          aria-label={`Taken: ${props.taken.map((piece) => PIECE_WORDS[piece]).join(', ') || 'nothing'}${
+            props.lead > 0 ? `. Ahead by ${props.lead}` : ''
+          }`}
+        >
+          <span aria-hidden="true" data-of={color === 'w' ? 'b' : 'w'}>
+            {props.taken.map((piece) => GLYPHS[piece]).join('')}
+          </span>
+          {props.lead > 0 && <span aria-hidden="true">+{props.lead}</span>}
+        </p>
+      )}
       {facts.length > 0 && (
         <dl className="plate-facts">
           {facts.map((fact) => (
@@ -99,6 +129,11 @@ export function SeatPlate(props: {
             </div>
           ))}
         </dl>
+      )}
+      {props.onConversation && (
+        <button className="link plate-said" onClick={props.onConversation}>
+          Whole conversation
+        </button>
       )}
     </section>
   )

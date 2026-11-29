@@ -23,7 +23,7 @@
   grid-template-areas:
     'status status'
     'board side'
-    'controls detail';
+    'controls side';
   gap: var(--gap-3) var(--gap-4);
   height: 100%;
 }
@@ -304,7 +304,7 @@
 }
 
 /* In a short window a plate is one line. The rest of it is in its tooltip. */
-@container side (max-height: 460px) {
+@container side (max-height: 600px) {
   .plate {
     padding: 2px var(--gap-3);
   }
@@ -574,12 +574,6 @@
   color: var(--flag);
 }
 
-.game-detail {
-  grid-area: detail;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .detail {
   font-size: var(--step--1);
 }
@@ -601,31 +595,7 @@
   font-weight: 620;
 }
 
-.detail-facts {
-  color: var(--ink-soft);
-}
-
 .detail-comment {
   margin-top: var(--gap-1);
   font-size: var(--step-0);
-}
-
-.detail-block {
-  margin-top: var(--gap-2);
-}
-
-.detail-block h4 {
-  margin: 0;
-  font-size: inherit;
-  font-weight: 620;
-}
-
-.detail-block ol {
-  margin: 0;
-  padding-left: 1.4em;
-}
-
-.detail-block pre {
-  margin-top: var(--gap-1);
-  color: var(--ink-soft);
 }

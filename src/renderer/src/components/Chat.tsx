@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { seatTitle, type ChatEntry, type Color, type GameSnapshot } from '@shared/types'
+import { colorName, seatTitle, type ChatEntry, type Color, type GameSnapshot } from '@shared/types'
+
+const READY_QUESTIONS = ['Why that move?', 'What is your plan?', 'Where are the pieces?']
 
 /** A conversation with one of the models in a game. */
 export function ChatPanel(props: {
   game: GameSnapshot
   color: Color
-  onClose: () => void
+  /** The seats that can be talked to. */
+  choices: Color[]
+  onChoose: (color: Color) => void
 }): React.JSX.Element {
   const { game, color } = props
   const seat = color === 'w' ? game.white : game.black
@@ -24,8 +28,8 @@ export function ChatPanel(props: {
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [entries.length, sending])
 
-  const send = async (): Promise<void> => {
-    const message = draft.trim()
+  const send = async (text = draft): Promise<void> => {
+    const message = text.trim()
     if (!message || sending) return
     setSending(true)
     setProblem(null)
@@ -42,7 +46,20 @@ export function ChatPanel(props: {
     <section className="chat" aria-label={`Conversation with ${name}`}>
       <header className="chat-head">
         <h2>Talking to {name}</h2>
-        <button onClick={props.onClose}>Back to the moves</button>
+        {props.choices.length > 1 && (
+          <div className="chat-mode" role="radiogroup" aria-label="Who to talk to">
+            {props.choices.map((choice) => (
+              <label key={choice}>
+                <input
+                  type="radio"
+                  checked={choice === color}
+                  onChange={() => props.onChoose(choice)}
+                />
+                {colorName(choice)}
+              </label>
+            ))}
+          </div>
+        )}
       </header>
 
       <div className="chat-log">
@@ -97,6 +114,20 @@ export function ChatPanel(props: {
             ? 'A copy of its conversation. The game never sees it.'
             : 'It will remember this as it plays. The game stops counting for ratings.'}
         </p>
+        <div className="chat-ready">
+          {READY_QUESTIONS.map((question) => (
+            <button
+              key={question}
+              type="button"
+              disabled={sending}
+              title={mode === 'side' ? 'Asks it now' : 'Puts it in the box, to send into the game'}
+              // Into the game it is only written, not said: that stops the game counting.
+              onClick={() => (mode === 'side' ? void send(question) : setDraft(question))}
+            >
+              {question}
+            </button>
+          ))}
+        </div>
         <div className="chat-entry">
           <textarea
             value={draft}

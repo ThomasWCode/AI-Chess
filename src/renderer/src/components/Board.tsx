@@ -55,7 +55,8 @@ export function Board(props: BoardProps): React.JSX.Element {
       coordinates: true,
       animation: { duration: 180 },
       premovable: { enabled: false },
-      drawable: { enabled: false, visible: true },
+      // Dragging with the right button draws an arrow of the admin's own; a click clears them.
+      drawable: { enabled: true, visible: true, eraseOnClick: true },
       highlight: { lastMove: true, check: true }
     })
     board.current = api

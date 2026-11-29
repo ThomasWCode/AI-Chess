@@ -10,6 +10,7 @@ import {
   type MoveEval,
   type MoveRecord,
   type Piece,
+  type TranscriptEntry,
   type Why
 } from './types'
 
@@ -119,6 +120,8 @@ export function standing(win: number, side: Color): string {
   return mine > 15 ? 'worse' : 'losing'
 }
 
+const PIECES: Piece[] = ['q', 'r', 'b', 'n', 'p']
+
 const PIECE_NAMES: Record<Piece, string> = {
   p: 'pawn',
   n: 'knight',
@@ -135,7 +138,7 @@ function moveCount(moves: number): string {
 
 /** `a rook and two pawns`. */
 function pieceList(pieces: Piece[]): string {
-  const names = (['q', 'r', 'b', 'n', 'p'] as Piece[]).flatMap((piece) => {
+  const names = PIECES.flatMap((piece) => {
     const many = pieces.filter((p) => p === piece).length
     if (!many) return []
     return [
@@ -154,51 +157,131 @@ const DRAWN: Record<Extract<Why, { kind: 'draws' }>['how'], string> = {
   'fifty-move-rule': 'by the fifty-move rule'
 }
 
-/**
- * Why a move was marked down, in words, with the line of play it rests on. Undefined for a move
- * that was not marked, or was judged before reasons were kept.
- */
-export function whyWords(verdict: MoveEval | undefined): string | undefined {
+/** Why a move was marked down: the words, the line of play they rest on, and what follows it. */
+export interface WhyParts {
+  words: string
+  line: string[]
+  /** Whether the line starts after the move, or in place of it. */
+  from: 'answer' | 'better'
+  after?: string
+}
+
+/** Undefined for a move that was not marked, or was judged before reasons were kept. */
+export function whyParts(verdict: MoveEval | undefined): WhyParts | undefined {
   const why = verdict?.why
   if (!verdict || !why) return undefined
-  const answer = verdict.line?.length ? `: ${verdict.line.join(' ')}.` : '.'
-  const better = verdict.bestLine?.length ? `: ${verdict.bestLine.join(' ')}.` : '.'
+  const answer = (words: string, after?: string): WhyParts => ({
+    words,
+    line: verdict.line ?? [],
+    from: 'answer',
+    ...(after ? { after } : {})
+  })
+  const better = (words: string): WhyParts => ({
+    words,
+    line: verdict.bestLine ?? [],
+    from: 'better'
+  })
   switch (why.kind) {
     case 'draws':
-      return `It draws a game it was ahead in, ${DRAWN[why.how]}.`
+      return { ...answer(`It draws a game it was ahead in, ${DRAWN[why.how]}`), line: [] }
     case 'allows-mate':
-      return `It allows mate in ${why.moves}${answer}`
+      return answer(`It allows mate in ${why.moves}`)
     case 'missed-mate':
-      return `It missed mate in ${why.moves}${better}`
+      return better(`It missed mate in ${why.moves}`)
     case 'hangs-moved':
-      return `The ${PIECE_NAMES[why.piece]} it moved to ${why.square} can be taken for ${
-        why.won.length ? pieceList(why.won) : 'nothing'
-      }${answer}`
+      return answer(
+        `The ${PIECE_NAMES[why.piece]} it moved to ${why.square} can be taken for ${
+          why.won.length ? pieceList(why.won) : 'nothing'
+        }`
+      )
     case 'hangs':
-      return `It leaves the ${PIECE_NAMES[why.piece]} on ${why.square} to be taken${answer}`
+      return answer(`It leaves the ${PIECE_NAMES[why.piece]} on ${why.square} to be taken`)
     case 'loses': {
       const time = `in ${moveCount(why.moves)}`
       if (why.promotes && !why.lost.length) {
-        return `It lets a pawn become a ${PIECE_NAMES[why.promotes]} ${time}${answer}`
+        return answer(`It lets a pawn become a ${PIECE_NAMES[why.promotes]} ${time}`)
       }
       const price = why.won.length ? ` for ${pieceList(why.won)}` : ''
-      return `It loses ${pieceList(why.lost)}${price} ${time}${answer}`
+      return answer(`It loses ${pieceList(why.lost)}${price} ${time}`)
     }
     case 'missed-win': {
       if (why.promotes && !why.won.length) {
-        return `It missed making a ${PIECE_NAMES[why.promotes]}${better}`
+        return better(`It missed making a ${PIECE_NAMES[why.promotes]}`)
       }
       const price = why.lost.length ? ` for ${pieceList(why.lost)}` : ''
-      return `It missed winning ${pieceList(why.won)}${price}${better}`
+      return better(`It missed winning ${pieceList(why.won)}${price}`)
     }
     case 'position':
       if (why.material === 'unsettled') {
-        return `The engine's line ends in the middle of an exchange${answer}`
+        return answer("The engine's line ends in the middle of an exchange")
       }
-      return why.material === 'anyway'
-        ? `It loses no more pieces than the engine's own choice does${answer} It is the position that is worse.`
-        : `No material is lost in the engine's line${answer} It is the position that is worse.`
+      return answer(
+        why.material === 'anyway'
+          ? "It loses no more pieces than the engine's own choice does"
+          : "No material is lost in the engine's line",
+        'It is the position that is worse.'
+      )
   }
+}
+
+/** The same as one piece of text. */
+export function whyWords(verdict: MoveEval | undefined): string | undefined {
+  const parts = whyParts(verdict)
+  if (!parts) return undefined
+  const line = parts.line.length ? `: ${parts.line.join(' ')}` : ''
+  return `${parts.words}${line}.${parts.after ? ` ${parts.after}` : ''}`
+}
+
+/** The pieces each side has taken by a move of the game, the biggest first. */
+export function piecesTaken(
+  moves: Pick<MoveRecord, 'fenBefore' | 'fenAfter' | 'color'>[],
+  ply: number
+): Record<Color, Piece[]> {
+  const taken: Record<Color, Piece[]> = { w: [], b: [] }
+  const count = (fen: string, piece: string): number => fen.split(' ')[0].split(piece).length - 1
+  for (const move of moves.slice(0, ply)) {
+    for (const side of ['w', 'b'] as Color[]) {
+      const letter = (piece: string): string => (side === 'w' ? piece.toUpperCase() : piece)
+      const gone = PIECES.map((piece) => ({
+        piece,
+        by: count(move.fenBefore, letter(piece)) - count(move.fenAfter, letter(piece))
+      }))
+      // A pawn that became another piece was not taken.
+      const made = gone.filter((g) => g.by < 0).length
+      for (const { piece, by } of gone) {
+        const lost = piece === 'p' ? by - made : by
+        for (let i = 0; i < lost; i++) taken[side === 'w' ? 'b' : 'w'].push(piece)
+      }
+    }
+  }
+  const order = (a: Piece, b: Piece): number => PIECES.indexOf(a) - PIECES.indexOf(b)
+  return { w: taken.w.sort(order), b: taken.b.sort(order) }
+}
+
+/** White's material less Black's, in points. */
+export function materialLead(fen: string): number {
+  const points: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 }
+  let sum = 0
+  for (const letter of fen.split(' ')[0]) {
+    const value = points[letter.toLowerCase()] ?? 0
+    sum += letter === letter.toLowerCase() ? -value : value
+  }
+  return sum
+}
+
+/**
+ * What was said for one move, out of a model's whole transcript: from the last time it was asked
+ * for that move, so a request that was stopped and asked again is told once. Entries from before
+ * move numbers were kept belong to no move.
+ */
+export function saidForMove(transcript: TranscriptEntry[], ply: number): TranscriptEntry[] {
+  const mine = transcript.filter(
+    (entry) =>
+      entry.ply === ply - 1 &&
+      (entry.kind === 'turn' || entry.kind === 'retry' || entry.kind === 'reply')
+  )
+  const last = mine.map((entry) => entry.kind).lastIndexOf('turn')
+  return last < 0 ? mine : mine.slice(last)
 }
 
 /** Why the last move cannot be taken back, or null when it can. */

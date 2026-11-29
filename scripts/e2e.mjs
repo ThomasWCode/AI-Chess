@@ -96,8 +96,10 @@ async function checkFits(when) {
     if (main.scrollWidth > main.clientWidth) return 'the page can be scrolled sideways'
     const plates = [...document.querySelectorAll('.plate')].map((p) => p.getBoundingClientRect())
     const low = Math.max(...plates.map((plate) => plate.bottom))
-    const detail = box('.game-detail')
-    if (Math.min(low, side.bottom) > detail.top) return 'the lower plate runs over the detail'
+    const first = Math.min(...plates.map((plate) => plate.bottom))
+    const panel = box('.side-panel')
+    if (panel.top < first) return 'the upper plate runs over the tabs'
+    if (low > side.bottom + 1 || side.bottom > innerHeight) return 'the lower plate is cut off'
     for (const button of document.querySelectorAll('.game-controls button')) {
       const b = button.getBoundingClientRect()
       if (b.right > innerWidth || b.bottom > innerHeight || b.left < 0 || b.top < 0) {
@@ -167,8 +169,36 @@ try {
     await page.waitForFunction(() =>
       [...document.querySelectorAll('.board piece')].some((piece) => piece.cgKey === 'a3')
     )
-    if (!(await text('.detail')).includes('Illegal answers before it')) {
-      throw new Error('the move detail does not list the illegal answer')
+    await page.getByRole('tab', { name: 'Thinking' }).click()
+    const card = page.locator('.card[data-shown]')
+    if (!(await card.textContent()).includes('Illegal answer 1: Qh5')) {
+      throw new Error('the card does not list the illegal answer')
+    }
+    if ((await page.locator('.thinking .card').count()) !== 6) {
+      throw new Error('there is not a card for each move')
+    }
+  })
+
+  await check('a card says what the model was sent, and the whole conversation opens', async () => {
+    await page.locator('.card[data-shown] summary', { hasText: 'What it was sent' }).click()
+    await page.waitForSelector('.card[data-shown] .card-sent')
+    const sent = await page.locator('.card[data-shown] .card-sent').textContent()
+    if (!sent.includes('No moves have been played yet.') || !sent.includes('asking again')) {
+      throw new Error('what it was sent is not whole')
+    }
+    await page.getByRole('button', { name: 'White’s whole conversation' }).click()
+    await page.getByRole('heading', { name: /The whole conversation with/ }).waitFor()
+    await page.waitForSelector('.talk-line')
+    const first = await page.locator('.talk-line').first().textContent()
+    if (!first.includes('Its instructions') || !first.includes('You are playing a game of chess')) {
+      throw new Error('it does not start with the instructions')
+    }
+    await page.locator('.talk').getByRole('button', { name: 'Close' }).click()
+    // The tabs by keyboard.
+    await page.getByRole('tab', { name: 'Thinking' }).focus()
+    await page.keyboard.press('ArrowLeft')
+    if ((await page.getByRole('tab', { name: 'Moves' }).getAttribute('aria-selected')) !== 'true') {
+      throw new Error('the arrow keys do not move between the tabs')
     }
   })
 
@@ -228,7 +258,11 @@ try {
     if (!(await text('.chat-line[data-from="model"]')).includes('A scripted reply')) {
       throw new Error('the reply is not shown')
     }
-    await page.getByRole('button', { name: 'Back to the moves' }).click()
+    await page.getByRole('button', { name: 'What is your plan?' }).click()
+    await page.waitForFunction(
+      () => document.querySelectorAll('.chat-line[data-from="model"]').length === 2
+    )
+    await page.getByRole('tab', { name: 'Moves' }).click()
     if ((await page.locator('.sheet-move').count()) !== 1)
       throw new Error('the moves did not come back')
   })
@@ -591,6 +625,23 @@ try {
       if (!(await text('.detail-verdict')).includes('A blunder')) {
         throw new Error('it is not called a blunder')
       }
+    })
+
+    await check('the engine’s line plays on the board, and goes back to the game', async () => {
+      await page.locator('.why-move', { hasText: 'Qh4#' }).click()
+      await page.getByText('not the game').waitFor()
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('.board piece.queen.black')].some((p) => p.cgKey === 'h4')
+      )
+      await page.keyboard.press('Escape')
+      if ((await page.locator('.game-line').count()) !== 0)
+        throw new Error('Escape did not go back')
+      // The engine's choice is an arrow on the board, and goes with the engine's view.
+      await page.locator('.sheet-move', { hasText: 'f3' }).click()
+      await page.waitForFunction(() => document.querySelector('.board .cg-shapes g line'))
+      await page.keyboard.press('e')
+      await page.waitForFunction(() => !document.querySelector('.board .cg-shapes g line'))
+      await page.keyboard.press('e')
     })
   } else {
     console.log('skip the engine checks: no engine is installed (npm run engine)')

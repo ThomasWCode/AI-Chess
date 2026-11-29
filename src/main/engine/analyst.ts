@@ -298,7 +298,13 @@ export class Analyst {
     if (!before || !move.legal) {
       // The position after can be judged even when the move cannot: an illegal move that was
       // let stand, or one played from an impossible position.
-      return { win: after.win, cp: after.cp, mate: after.mate, depth: after.depth }
+      return {
+        win: after.win,
+        cp: after.cp,
+        mate: after.mate,
+        depth: after.depth,
+        ...(after.bestMove ? { nextBest: after.bestMove } : {})
+      }
     }
     const verdict = judgeMove(move.color, move.uci, before, after)
     const best = before.bestMove ? tryMove(move.fenBefore, before.bestMove) : null
