@@ -15,6 +15,9 @@ export function entryTitle(entry: TranscriptEntry, name: string): string {
       return entry.from === 'admin' ? 'You, aside' : `${name}, aside`
     case 'game-chat':
       return entry.from === 'admin' ? 'You, in the game' : `${name}, in the game`
+    default:
+      // A kind from a later version.
+      return entry.kind
   }
 }
 

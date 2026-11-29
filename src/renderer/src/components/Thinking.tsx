@@ -55,14 +55,18 @@ function AttemptView(props: { attempt: Attempt; number: number }): React.JSX.Ele
   )
 }
 
+function attemptsText(attempts: Attempt[]): string[] {
+  return attempts.flatMap((attempt) => [
+    `Illegal answer: ${attempt.moveText || 'no move in the reply'}`,
+    ...(attempt.reasoningSummary ? [`Thinking:\n${attempt.reasoningSummary}`] : []),
+    ...(attempt.rawReply ? [`Reply:\n${attempt.rawReply}`] : [])
+  ])
+}
+
 /** A card as plain text. */
 function cardText(move: MoveRecord, name: string): string {
   const parts = [`${moveNumberOf(move)}${move.color === 'w' ? '.' : '…'} ${move.san}, ${name}`]
-  for (const attempt of move.attempts) {
-    parts.push(`Illegal answer: ${attempt.moveText || 'no move in the reply'}`)
-    if (attempt.reasoningSummary) parts.push(`Thinking:\n${attempt.reasoningSummary}`)
-    if (attempt.rawReply) parts.push(`Reply:\n${attempt.rawReply}`)
-  }
+  parts.push(...attemptsText(move.attempts))
   if (move.comment) parts.push(`Its reason: ${move.comment}`)
   if (move.reasoningSummary) parts.push(`Thinking:\n${move.reasoningSummary}`)
   if (move.rawReply) parts.push(`Reply:\n${move.rawReply}`)
@@ -278,6 +282,7 @@ export function ThinkingPanel(props: {
               <span className="card-who">
                 {seatTitle(seatOf(last.color).spec)}, on the turn it forfeited
               </span>
+              <CopyButton label="Copy" text={() => attemptsText(last.attempts).join('\n\n')} />
             </header>
             {last.attempts.map((attempt, index) => (
               <AttemptView key={index} attempt={attempt} number={index + 1} />

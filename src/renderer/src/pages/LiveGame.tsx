@@ -149,9 +149,14 @@ export function LiveGame(props: {
     [move, line]
   )
 
+  const plyNow = useRef(ply)
+  useEffect(() => {
+    plyNow.current = ply
+  })
   const onLine: OnLine = async (sans, from, index) => {
     const fens = await window.api.lineFens(from, sans.slice(0, index + 1))
-    if (!fens[index]) return
+    // Another move may have been chosen while the line was worked out.
+    if (!fens[index] || plyNow.current !== ply) return
     setPlaying(false)
     setPreview({ ply, san: sans[index], fen: fens[index] })
   }
