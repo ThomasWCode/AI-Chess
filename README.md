@@ -100,7 +100,7 @@ npm run e2e
 - `src/renderer`: the UI (React). The board is [chessground](https://github.com/lichess-org/chessground).
 - `src/shared`: types both sides use, and what is worked out from games alone: ratings, statistics and the set of openings.
 - `docs/PLAN.md`: the plan this was built from, with a note of where the app differs.
-- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.6.0. Not built yet.
+- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.7.0. Not built yet.
 
 ## Licence
 
