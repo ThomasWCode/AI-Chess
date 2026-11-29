@@ -440,6 +440,22 @@ describe('slowing fast players down', () => {
     runner.abort()
   })
 
+  it('does not hold an illegal answer', async () => {
+    const pace = hold()
+    const { runner, white } = game(
+      ['Qh5', 'e4'],
+      [],
+      { minMoveMs: 800, maxPlies: 1, illegalPolicy: { mode: 'auto', retries: 3 } },
+      pace
+    )
+    void runner.run()
+    await until(runner, (s) => s.holding === true)
+    // Only the second answer, the legal one, is being held.
+    expect(white.turns).toHaveLength(2)
+    expect(pace.held).toHaveLength(1)
+    runner.abort()
+  })
+
   it('drops the move for one the admin makes, and still counts what it cost', async () => {
     const pace = hold()
     const { runner, white } = game(['e4'], [], { minMoveMs: 800, maxPlies: 1 }, pace)

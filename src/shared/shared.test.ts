@@ -119,6 +119,11 @@ describe('the sound a change makes', () => {
     expect(soundFor(at([]), at([], { status: 'waiting-for-limit' }))).toBe('wants')
     expect(soundFor(at([]), at([], { status: 'finished', termination: 'checkmate' }))).toBe('end')
     expect(soundFor(at([]), at([], { status: 'interrupted', termination: 'aborted' }))).toBeNull()
+    // Each game of a series ends without a word; its limits are still news.
+    expect(
+      soundFor(at([]), at([], { status: 'finished', termination: 'checkmate' }), true)
+    ).toBeNull()
+    expect(soundFor(at([]), at([], { status: 'waiting-for-limit' }), true)).toBe('wants')
   })
 })
 

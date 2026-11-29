@@ -289,7 +289,9 @@ export type Sound = 'move' | 'capture' | 'check' | 'wants' | 'end'
 /** The sound a change in a game makes, or null when it makes none. */
 export function soundFor(
   before: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal'> | undefined,
-  after: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'termination'>
+  after: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'termination'>,
+  /** Whether a series is playing it: the end of each of its games is not news. */
+  series = false
 ): Sound | null {
   if (!before) return null
   const over = (status: GameSnapshot['status']): boolean =>
@@ -297,7 +299,7 @@ export function soundFor(
   if (over(after.status)) {
     // An end the admin brought about is not news to them.
     const own = after.termination === 'admin-decision' || after.termination === 'aborted'
-    return over(before.status) || own ? null : 'end'
+    return over(before.status) || own || series ? null : 'end'
   }
   const asks =
     after.status === 'awaiting-illegal-decision' &&

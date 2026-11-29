@@ -142,7 +142,11 @@ export class GameManager {
   /** A game with what the window needs, how far behind the engine is included. */
   private toView(game: GameSnapshot): GameView {
     const judging = this.deps.judging?.(game.id)
-    return judging ? { ...toView(game), judging } : toView(game)
+    return {
+      ...toView(game),
+      ...(judging ? { judging } : {}),
+      ...(this.series.has(game.id) ? { series: true } : {})
+    }
   }
 
   /** Tells the window about a game again, when something beside the game itself has changed. */

@@ -545,6 +545,8 @@ export interface GameView {
   check: boolean
   /** How many of its positions the engine has still to look at properly. */
   judging?: number
+  /** Set for a game a series is playing. */
+  series?: boolean
 }
 
 /** The admin's answer to an illegal move. */

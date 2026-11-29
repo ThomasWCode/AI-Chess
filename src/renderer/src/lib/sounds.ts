@@ -69,8 +69,8 @@ export function useSounds(level: SoundLevel, onShow: string | null): void {
     window.api.listActiveGames().then((active) => {
       for (const { game } of active) if (!known.has(game.id)) known.set(game.id, game)
     })
-    return window.api.onGameUpdate(({ game }) => {
-      const sound = soundFor(known.get(game.id), game)
+    return window.api.onGameUpdate(({ game, series }) => {
+      const sound = soundFor(known.get(game.id), game, series)
       known.set(game.id, game)
       if (!sound) return
       const asksForMe = sound === 'wants' || sound === 'end'

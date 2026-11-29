@@ -358,6 +358,8 @@ export class GameRunner {
   ): Promise<PlayerAnswer | null> {
     const left = (this.config.minMoveMs ?? 0) - (this.now() - asked)
     if (left <= 0 || player instanceof HumanPlayer) return answer
+    // Only a move is held: an illegal answer is not one, and is dealt with at once.
+    if (!answer.moveText || !tryMove(this.fen, answer.moveText)) return answer
     // Nobody is thinking any more: the clock stops while the move is held.
     this.thinking = undefined
     this.holding = true
