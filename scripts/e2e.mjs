@@ -364,6 +364,28 @@ try {
     await page.getByRole('checkbox', { name: /Step mode/ }).uncheck()
   })
 
+  await check('settings can be changed and are remembered', async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.waitForSelector('.settings')
+    const time = page.getByRole('spinbutton', {
+      name: 'Milliseconds the engine looks at each position'
+    })
+    await time.fill('250')
+    await page.getByRole('button', { name: 'Add a price' }).click()
+    await page.getByRole('textbox', { name: 'Model id' }).fill('script:')
+    await page.getByRole('spinbutton', { name: 'Input price', exact: true }).fill('3')
+    await page.getByRole('spinbutton', { name: 'Output price', exact: true }).fill('9')
+    await page.getByRole('button', { name: 'Save settings' }).click()
+    await page.getByText('Saved. They apply from the next game.').waitFor()
+    const stored = await page.evaluate(() => window.api.getSettings())
+    if (stored.settings.analysisMs !== 250) throw new Error('the engine time was not saved')
+    if (stored.settings.prices[0]?.model !== 'script:') throw new Error('the price was not saved')
+    // Leaving the page and coming back shows what was saved.
+    await page.getByRole('button', { name: 'Library', exact: true }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    if ((await time.inputValue()) !== '250') throw new Error('the saved setting is not shown')
+  })
+
   // The engine is downloaded separately, so these run only where it is installed.
   const routes = await page.evaluate(() => window.api.getRouteStatus())
   if (routes.engine.found) {
