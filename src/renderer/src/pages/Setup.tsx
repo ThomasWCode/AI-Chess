@@ -11,6 +11,7 @@ import {
   type RouteStatus,
   type SeatSpec
 } from '@shared/types'
+import { OPENINGS, findOpening } from '@shared/openings'
 import { useStored } from '../lib/hooks'
 
 const ROUTES: Route[] = [
@@ -307,6 +308,10 @@ interface SetupChoices {
   commentary: boolean
   stepMode: boolean
   maxPlies: number
+  /** Where the game starts: the usual position, a named opening, or a position typed in. */
+  start?: 'usual' | 'opening' | 'position'
+  opening?: string
+  fen?: string
 }
 
 const FIRST_CHOICES: SetupChoices = {
@@ -329,6 +334,7 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
     window.api.getRouteStatus().then(setStatus)
   }, [])
 
+  const startFrom = choices.start ?? 'usual'
   const set = (patch: Partial<SetupChoices>): void =>
     setChoices((previous) => ({ ...previous, ...patch }))
 
@@ -343,6 +349,13 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
       commentary: choices.commentary,
       stepMode: choices.stepMode,
       maxPlies: choices.maxPlies
+    }
+    if (startFrom === 'opening') {
+      const opening = findOpening(choices.opening) ?? OPENINGS[0]
+      config.openingName = opening.name
+      config.openingMoves = opening.moves
+    } else if (startFrom === 'position') {
+      config.startFen = (choices.fen ?? '').trim()
     }
     const outcome = await window.api.startGame(config)
     setStarting(false)
@@ -425,6 +438,68 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
             <small>For a game you are not watching.</small>
           </span>
         </label>
+      </fieldset>
+
+      <fieldset className="setup-rules start-from">
+        <legend>Where the game starts</legend>
+        <label className="choice">
+          <input
+            type="radio"
+            name="start"
+            checked={startFrom === 'usual'}
+            onChange={() => set({ start: 'usual' })}
+          />
+          <span>The usual starting position</span>
+        </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="start"
+            checked={startFrom === 'opening'}
+            onChange={() => set({ start: 'opening', opening: choices.opening ?? OPENINGS[0].name })}
+          />
+          <span>
+            After an opening
+            <small>
+              The opening&apos;s moves are played first; the players take over from there.
+            </small>
+          </span>
+        </label>
+        {startFrom === 'opening' && (
+          <select
+            aria-label="Opening"
+            value={choices.opening ?? OPENINGS[0].name}
+            onChange={(e) => set({ opening: e.target.value })}
+          >
+            {OPENINGS.map((opening) => (
+              <option key={opening.name} value={opening.name}>
+                {opening.name} ({opening.moves.join(' ')})
+              </option>
+            ))}
+          </select>
+        )}
+        <label className="choice">
+          <input
+            type="radio"
+            name="start"
+            checked={startFrom === 'position'}
+            onChange={() => set({ start: 'position' })}
+          />
+          <span>
+            From a position
+            <small>Given as FEN, the one-line way of writing a chess position.</small>
+          </span>
+        </label>
+        {startFrom === 'position' && (
+          <textarea
+            rows={2}
+            spellCheck={false}
+            aria-label="Starting position as FEN"
+            placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            value={choices.fen ?? ''}
+            onChange={(e) => set({ fen: e.target.value })}
+          />
+        )}
       </fieldset>
 
       <fieldset className="setup-rules">

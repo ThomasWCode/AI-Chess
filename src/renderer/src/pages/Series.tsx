@@ -13,6 +13,7 @@ import {
   type SeriesEstimate,
   type SeriesState
 } from '@shared/series'
+import { OPENINGS } from '@shared/openings'
 import { useStored } from '../lib/hooks'
 import { dateTime, money, scoreWord } from '../lib/format'
 import { SeatPicker } from './Setup'
@@ -46,6 +47,9 @@ interface Draft {
   commentary: boolean
   maxPlies: number
   budgetUsd: number
+  /** Which openings the games start from: none, all of the set, or the ones picked. */
+  openings?: 'none' | 'all' | 'picked'
+  picked?: string[]
 }
 
 const FIRST_DRAFT: Draft = {
@@ -70,7 +74,13 @@ function toConfig(draft: Draft): SeriesConfig {
     illegalRetries: draft.illegalRetries,
     commentary: draft.commentary,
     maxPlies: draft.maxPlies,
-    budgetUsd: paid ? draft.budgetUsd : undefined
+    budgetUsd: paid ? draft.budgetUsd : undefined,
+    openings:
+      draft.openings === 'all'
+        ? OPENINGS
+        : draft.openings === 'picked'
+          ? OPENINGS.filter((opening) => (draft.picked ?? []).includes(opening.name))
+          : undefined
   }
 }
 
@@ -86,6 +96,7 @@ function NewSeries(props: {
   const [starting, setStarting] = useState(false)
   const set = (patch: Partial<Draft>): void => setDraft((previous) => ({ ...previous, ...patch }))
   const paid = draft.competitors.some(isPaidSeat)
+  const which = draft.openings ?? 'none'
   const config = toConfig(draft)
   const configKey = JSON.stringify(config)
 
@@ -221,6 +232,65 @@ function NewSeries(props: {
           />
           <span>Ask for a line of reasoning with each move</span>
         </label>
+      </fieldset>
+
+      <fieldset className="setup-rules start-from">
+        <legend>Openings</legend>
+        <label className="choice">
+          <input
+            type="radio"
+            name="openings"
+            checked={which === 'none'}
+            onChange={() => set({ openings: 'none' })}
+          />
+          <span>
+            None: every game from the usual starting position
+            <small>Models tend to repeat the same first moves, so games can come out alike.</small>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="openings"
+            checked={which === 'all'}
+            onChange={() => set({ openings: 'all' })}
+          />
+          <span>
+            The whole set of {OPENINGS.length}, in turn
+            <small>
+              Each opening is used for two rounds running, so each pair plays it from both sides.
+            </small>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="openings"
+            checked={which === 'picked'}
+            onChange={() => set({ openings: 'picked' })}
+          />
+          <span>Only the ones ticked below</span>
+        </label>
+        {which === 'picked' && (
+          <div className="opening-picks">
+            {OPENINGS.map((opening) => (
+              <label key={opening.name} className="choice">
+                <input
+                  type="checkbox"
+                  checked={(draft.picked ?? []).includes(opening.name)}
+                  onChange={(e) =>
+                    set({
+                      picked: e.target.checked
+                        ? [...(draft.picked ?? []), opening.name]
+                        : (draft.picked ?? []).filter((name) => name !== opening.name)
+                    })
+                  }
+                />
+                <span>{opening.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
       </fieldset>
 
       {paid && (
