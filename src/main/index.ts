@@ -5,6 +5,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { channels, type Api, type ApiEvent, type AppInfo } from '@shared/ipc'
 import type { SeriesState } from '@shared/series'
+import { computeStats } from '@shared/stats'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
@@ -177,6 +178,7 @@ app.whenReady().then(() => {
       games.remove(id)
       return { ok: true }
     },
+    getStats: async () => computeStats(store.allGames()),
     listSeries: async () => series.list(),
     estimateSeries: async (config) => series.estimate(config),
     startSeries: async (config) => series.start(config),

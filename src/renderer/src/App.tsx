@@ -4,6 +4,7 @@ import type { GameSnapshot, RouteStatus } from '@shared/types'
 import { useGame } from './lib/hooks'
 import { Library } from './pages/Library'
 import { LiveGame } from './pages/LiveGame'
+import { Rankings } from './pages/Rankings'
 import { Series } from './pages/Series'
 import { Setup } from './pages/Setup'
 
@@ -177,11 +178,11 @@ function App(): React.JSX.Element {
                   }
                 }}
               />
+            ) : pageId === 'rankings' ? (
+              <Rankings />
             ) : pageId === 'settings' ? (
               <Settings />
-            ) : (
-              <p className="empty">This section is not built yet. It arrives in a later version.</p>
-            )}
+            ) : null}
           </>
         )}
       </main>

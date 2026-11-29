@@ -15,6 +15,7 @@ import type {
   StoredGame
 } from './types'
 import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
+import type { StatsReport } from './stats'
 
 export interface AppInfo {
   version: string
@@ -54,6 +55,9 @@ export interface Api {
   /** Has the engine look again, for longer, at every move of a finished game. */
   analyseGame(id: string): Promise<Outcome>
 
+  /** Rankings and statistics from every finished game. */
+  getStats(): Promise<StatsReport>
+
   listSeries(): Promise<SeriesState[]>
   /** How many games a series would be, and what it is likely to cost. */
   estimateSeries(config: SeriesConfig): Promise<Outcome<SeriesEstimate>>
@@ -90,6 +94,7 @@ export const channels = {
   savePgn: 'library:save-pgn',
   importPgn: 'library:import-pgn',
   analyseGame: 'library:analyse',
+  getStats: 'stats:get',
   listSeries: 'series:list',
   estimateSeries: 'series:estimate',
   startSeries: 'series:start',

@@ -282,6 +282,19 @@ export class Store {
     return JSON.parse(readFileSync(path, 'utf8')) as StoredGame
   }
 
+  /** Every game in full, oldest first. Read from the game files, which hold what the index does not. */
+  allGames(): GameSnapshot[] {
+    const rows = this.db.prepare('SELECT id FROM games ORDER BY created_at ASC').all() as {
+      id: string
+    }[]
+    const games: GameSnapshot[] = []
+    for (const { id } of rows) {
+      const stored = this.loadGame(id)
+      if (stored) games.push(stored.game)
+    }
+    return games
+  }
+
   hasGame(id: string): boolean {
     return this.db.prepare('SELECT 1 FROM games WHERE id = ?').get(id) !== undefined
   }

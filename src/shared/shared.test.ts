@@ -1,0 +1,331 @@
+import { describe, expect, it } from 'vitest'
+import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
+import { OPENINGS, findOpening } from './openings'
+import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
+import { computeStats } from './stats'
+import { competitorKey, competitorLabel } from './types'
+import { playLine } from '../main/core/rules'
+
+describe('the openings', () => {
+  it('are all lines the rules allow', () => {
+    for (const opening of OPENINGS) {
+      expect(() => playLine(START_FEN, opening.moves), opening.name).not.toThrow()
+    }
+  })
+
+  it('have names that are all different, and can be found by name', () => {
+    const names = OPENINGS.map((o) => o.name)
+    expect(new Set(names).size).toBe(names.length)
+    expect(findOpening('Ruy Lopez')?.moves.slice(0, 3)).toEqual(['e4', 'e5', 'Nf3'])
+    expect(findOpening('No such opening')).toBeUndefined()
+    expect(findOpening(undefined)).toBeUndefined()
+  })
+})
+
+describe('Glicko-2 ratings', () => {
+  it('raise a rating after a win over a weaker player, and make it surer', () => {
+    const player = { rating: 1500, deviation: 200, volatility: 0.06 }
+    const after = afterGame(player, { rating: 1400, deviation: 30, volatility: 0.06 }, 1)
+    expect(after.rating).toBeGreaterThan(1500)
+    expect(after.rating).toBeLessThan(1600)
+    expect(after.deviation).toBeLessThan(200)
+  })
+
+  it('lower it more for losing to a weaker player than it raised it for winning', () => {
+    const player = { rating: 1500, deviation: 200, volatility: 0.06 }
+    const weaker = { rating: 1400, deviation: 30, volatility: 0.06 }
+    const gained = afterGame(player, weaker, 1).rating - 1500
+    const lost = 1500 - afterGame(player, weaker, 0).rating
+    expect(lost).toBeGreaterThan(gained)
+  })
+
+  it('expect an even game between equals, and favour the stronger', () => {
+    expect(expectedScore(START_RATING, START_RATING)).toBeCloseTo(0.5)
+    const strong = { ...START_RATING, rating: 1900 }
+    expect(expectedScore(strong, START_RATING)).toBeGreaterThan(0.7)
+  })
+
+  it('move the winner up and the loser down by the same amount between equals', () => {
+    const winner = afterGame(START_RATING, START_RATING, 1)
+    const loser = afterGame(START_RATING, START_RATING, 0)
+    expect(winner.rating - 1500).toBeCloseTo(1500 - loser.rating)
+    expect(winner.rating).toBeGreaterThan(1600)
+    expect(winner.deviation).toBeLessThan(350)
+  })
+
+  it('leave a rating unmoved by a draw between equals, but surer', () => {
+    const drawn = afterGame(START_RATING, START_RATING, 0.5)
+    expect(drawn.rating).toBeCloseTo(1500)
+    expect(drawn.deviation).toBeLessThan(350)
+  })
+
+  it('never move a fixed rating', () => {
+    const yardstick = fixedRating(1320)
+    expect(afterGame(yardstick, START_RATING, 0)).toBe(yardstick)
+  })
+
+  it('rate a list of games in order, pulling a player towards a yardstick it beats', () => {
+    const games = Array.from({ length: 10 }, () => ({
+      white: 'model',
+      black: 'engine',
+      whiteScore: 1
+    }))
+    const ratings = rateAll(games, new Map([['engine', 2000]]))
+    expect(ratings.get('engine')).toMatchObject({ rating: 2000, fixed: true })
+    expect(ratings.get('model')!.rating).toBeGreaterThan(2000)
+    // Ten games in, the rating is much surer than at the start.
+    expect(ratings.get('model')!.deviation).toBeLessThan(200)
+  })
+})
+
+const model = (name: string): SeatSpec => ({
+  route: 'anthropic-api',
+  model: name,
+  effort: 'low',
+  infoLevel: 'blind'
+})
+
+let clock = 0
+function game(
+  white: SeatSpec,
+  black: SeatSpec,
+  result: GameSnapshot['result'],
+  over: Partial<GameSnapshot> = {},
+  moves: Partial<MoveRecord>[] = []
+): GameSnapshot {
+  const seat = (spec: SeatSpec): GameSnapshot['white'] => ({
+    spec,
+    key: competitorKey(spec),
+    label: competitorLabel(spec),
+    costUsd: 0.01,
+    thinkingMs: 2000,
+    illegalAttempts: 0,
+    usage: { inputTokens: 100, outputTokens: 10 }
+  })
+  return {
+    id: `g${++clock}`,
+    createdAt: clock,
+    status: 'finished',
+    result,
+    termination: 'checkmate',
+    flags: {},
+    white: seat(white),
+    black: seat(black),
+    moves: moves.map((m, index) => ({
+      ply: index + 1,
+      color: index % 2 === 0 ? 'w' : 'b',
+      san: 'x',
+      uci: 'a1a2',
+      fenBefore: START_FEN,
+      fenAfter: START_FEN,
+      legal: true,
+      source: 'player',
+      attempts: [],
+      ...m
+    })) as MoveRecord[],
+    chat: [],
+    ...over
+  } as GameSnapshot
+}
+
+describe('computeStats', () => {
+  const a = model('a')
+  const b = model('b')
+
+  it('counts results by rated games, and by colour', () => {
+    const report = computeStats([game(a, b, '1-0'), game(b, a, '1/2-1/2'), game(a, b, '0-1')])
+    const [first, second] = [
+      report.competitors.find((c) => c.key === competitorKey(a))!,
+      report.competitors.find((c) => c.key === competitorKey(b))!
+    ]
+    expect(first).toMatchObject({
+      rated: 3,
+      won: 1,
+      drawn: 1,
+      lost: 1,
+      whiteGames: 2,
+      whitePoints: 1
+    })
+    expect(second).toMatchObject({
+      rated: 3,
+      won: 1,
+      drawn: 1,
+      lost: 1,
+      blackGames: 2,
+      blackPoints: 1
+    })
+    expect(report).toMatchObject({ games: 3, rated: 3 })
+    expect(report.endings).toEqual({ checkmate: 3 })
+  })
+
+  it('ranks the competitor that keeps winning above the one that keeps losing', () => {
+    const report = computeStats(Array.from({ length: 6 }, () => game(a, b, '1-0')))
+    expect(report.competitors.map((c) => c.spec.model)).toEqual(['a', 'b'])
+    expect(report.competitors[0].rating).toBeGreaterThan(report.competitors[1].rating)
+  })
+
+  it('leaves games that do not count out of results, but keeps how they were played', () => {
+    const bent = game(a, b, '1-0', { flags: { illegalPlayed: true } })
+    const report = computeStats([bent])
+    const first = report.competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ rated: 0, won: 0, games: 1, costUsd: 0.01 })
+    expect(report).toMatchObject({ games: 1, rated: 0 })
+  })
+
+  it('leaves out unfinished games, imported games and games with a person', () => {
+    const report = computeStats([
+      game(a, b, undefined, { status: 'interrupted' }),
+      game(a, b, '1-0', { flags: { imported: true } }),
+      game(a, { route: 'human', name: 'Someone' }, '1-0')
+    ])
+    expect(report.competitors).toHaveLength(0)
+    expect(report.games).toBe(0)
+  })
+
+  it('counts illegal answers, forfeits and how long a model lasted before its first', () => {
+    const attempt = { moveText: 'Qh5', reason: 'not-legal' as const, outcome: 'retried' as const }
+    const lasted = game(a, b, '1-0', {}, [
+      {},
+      {},
+      {},
+      {},
+      { attempts: [attempt, attempt] } // White's third move, after two clean ones
+    ])
+    const forfeited = game(a, b, '0-1', {
+      termination: 'illegal-move-forfeit',
+      unplayedAttempts: { color: 'w', attempts: [{ ...attempt, outcome: 'forfeited' }] }
+    })
+    const first = computeStats([lasted, forfeited]).competitors.find(
+      (c) => c.key === competitorKey(a)
+    )!
+    expect(first).toMatchObject({ illegalAnswers: 3, forfeits: 1, gamesWithIllegal: 2, moves: 3 })
+    // Two moves before the first illegal answer in one game, none in the other.
+    expect(first.movesBeforeFirstIllegal).toBe(1)
+  })
+
+  it('averages accuracy over the moves the engine judged, and counts the errors', () => {
+    const report = computeStats([
+      game(a, b, '1-0', {}, [
+        { eval: { win: 60, accuracy: 90, class: 'good' } },
+        { eval: { win: 80, accuracy: 20, class: 'blunder' } },
+        { eval: { win: 80, accuracy: 70, class: 'inaccuracy' } },
+        {},
+        { source: 'opening', eval: { win: 50, accuracy: 0 } } // not its own move: left out
+      ])
+    ])
+    const first = report.competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ judgedMoves: 2, inaccuracies: 1, moves: 2 })
+    expect(first.accuracy).toBe(80)
+    const second = report.competitors.find((c) => c.key === competitorKey(b))!
+    expect(second).toMatchObject({ blunders: 1, accuracy: 20 })
+  })
+
+  it('gives an engine limited to a strength that strength as a fixed rating', () => {
+    const engine: SeatSpec = { route: 'stockfish', elo: 1320 }
+    const report = computeStats([game(a, engine, '1-0'), game(engine, a, '0-1')])
+    const yardstick = report.competitors.find((c) => c.spec.route === 'stockfish')!
+    expect(yardstick).toMatchObject({ rating: 1320, fixed: true, deviation: 0 })
+    expect(report.competitors[0].spec.model).toBe('a')
+    expect(report.competitors[0].rating).toBeGreaterThan(1320)
+  })
+
+  it('keeps one head-to-head record for each pair, whichever had White', () => {
+    const report = computeStats([game(a, b, '1-0'), game(b, a, '1-0'), game(a, b, '1/2-1/2')])
+    expect(report.headToHead).toHaveLength(1)
+    const pair = report.headToHead[0]
+    const aWins = pair.a === competitorKey(a) ? pair.aWins : pair.bWins
+    const bWins = pair.a === competitorKey(a) ? pair.bWins : pair.aWins
+    expect({ aWins, bWins, draws: pair.draws }).toEqual({ aWins: 1, bWins: 1, draws: 1 })
+  })
+})
+
+describe('edges found in review', () => {
+  const a = model('a')
+  const b = model('b')
+  const attempt = {
+    moveText: 'Qh5',
+    reason: 'not-legal' as const,
+    outcome: 'retried' as const,
+    durationMs: 400,
+    usage: { inputTokens: 30, outputTokens: 3 }
+  }
+
+  it('leave a rating alone when a competitor plays itself', () => {
+    const ratings = rateAll([{ white: 'same', black: 'same', whiteScore: 1 }])
+    expect(ratings.size).toBe(0)
+    const report = computeStats([game(a, a, '1-0')])
+    const only = report.competitors[0]
+    expect(only).toMatchObject({ rated: 0, won: 0, lost: 0, rating: 1500 })
+    expect(report.headToHead).toHaveLength(0)
+    // It still played, and how it played is still counted.
+    expect(only.games).toBe(2)
+  })
+
+  it('count illegal answers that ended with the admin making the move', () => {
+    const report = computeStats([
+      game(a, b, '1-0', { flags: { adminAltered: true } }, [
+        { source: 'admin', attempts: [attempt] } // White's move, made by hand after its illegal answer
+      ])
+    ])
+    const first = report.competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ illegalAnswers: 1, gamesWithIllegal: 1, moves: 0 })
+    expect(first.movesBeforeFirstIllegal).toBe(0)
+  })
+
+  it('take time and tokens from the moves, not from talk with the model', () => {
+    const played = game(a, b, '1-0', {}, [
+      { durationMs: 1000, usage: { inputTokens: 100, outputTokens: 10 }, attempts: [attempt] },
+      {}
+    ])
+    // The seat's own totals are far larger: a long conversation was had after the game.
+    played.white.usage = { inputTokens: 90_000, outputTokens: 9_000 }
+    played.white.thinkingMs = 600_000
+    played.white.costUsd = 2
+    const first = computeStats([played]).competitors.find((c) => c.key === competitorKey(a))!
+    expect(first).toMatchObject({ moves: 1, thinkingMs: 1400, inputTokens: 130, outputTokens: 13 })
+    // What was spent is what was spent, talk included.
+    expect(first.costUsd).toBe(2)
+  })
+})
+
+describe('an illegal answer that was let stand', () => {
+  it('has its time and tokens counted once, and is still an illegal answer', () => {
+    const answer = { durationMs: 900, usage: { inputTokens: 200, outputTokens: 20 } }
+    const stood = game(model('a'), model('b'), '1-0', { flags: { illegalPlayed: true } }, [
+      {
+        legal: false,
+        ...answer,
+        attempts: [{ moveText: 'Qh5', reason: 'not-legal', outcome: 'played-anyway', ...answer }]
+      }
+    ])
+    const first = computeStats([stood]).competitors.find(
+      (c) => c.key === competitorKey(model('a'))
+    )!
+    expect(first).toMatchObject({
+      illegalAnswers: 1,
+      moves: 1,
+      thinkingMs: 900,
+      inputTokens: 200,
+      outputTokens: 20
+    })
+  })
+
+  it('still counts an earlier answer that was refused before the one let stand', () => {
+    const refused = { durationMs: 500, usage: { inputTokens: 100, outputTokens: 10 } }
+    const answer = { durationMs: 900, usage: { inputTokens: 200, outputTokens: 20 } }
+    const stood = game(model('a'), model('b'), '1-0', { flags: { illegalPlayed: true } }, [
+      {
+        legal: false,
+        ...answer,
+        attempts: [
+          { moveText: 'Ne5', reason: 'not-legal', outcome: 'retried', ...refused },
+          { moveText: 'Qh5', reason: 'not-legal', outcome: 'played-anyway', ...answer }
+        ]
+      }
+    ])
+    const first = computeStats([stood]).competitors.find(
+      (c) => c.key === competitorKey(model('a'))
+    )!
+    expect(first).toMatchObject({ illegalAnswers: 2, thinkingMs: 1400, inputTokens: 300 })
+  })
+})

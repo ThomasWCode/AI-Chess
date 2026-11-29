@@ -1,0 +1,94 @@
+/* Rankings, and where a game starts from. */
+
+.rankings {
+  display: grid;
+  gap: var(--gap-4);
+  max-width: 1200px;
+}
+
+.rankings .library-tools {
+  margin-bottom: 0;
+}
+
+.rank-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.rank-note {
+  max-width: 80ch;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.rank-table td small {
+  display: block;
+}
+
+.rank-table tr[aria-selected] {
+  background: var(--felt);
+  box-shadow: inset 3px 0 0 var(--boxwood);
+}
+
+.rank-table .rank-name {
+  font-weight: 650;
+}
+
+.rank-detail {
+  display: grid;
+  gap: var(--gap-3);
+  padding: var(--gap-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+  background: var(--table);
+}
+
+.rank-detail header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap-3);
+}
+
+.rank-detail header div {
+  flex: 1;
+}
+
+.rank-detail header p {
+  color: var(--ink-soft);
+}
+
+.rank-detail h3 {
+  margin: var(--gap-2) 0 0;
+  font-size: var(--step-0);
+  font-weight: 650;
+}
+
+/* In a list of facts, each label and its value are one row. */
+.facts .facts-row {
+  display: contents;
+}
+
+/* ---- where a game starts from ---- */
+
+.start-from {
+  display: grid;
+  gap: var(--gap-2);
+}
+
+.start-from textarea,
+.start-from select {
+  width: 100%;
+  max-width: 640px;
+}
+
+.opening-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 var(--gap-3);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--gap-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--corner);
+}

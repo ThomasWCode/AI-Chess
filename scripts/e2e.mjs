@@ -303,11 +303,72 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
 
+  await check('the rankings list the competitors, and one opens to its figures', async () => {
+    await page.getByRole('button', { name: 'Rankings', exact: true }).click()
+    await page.waitForSelector('.rank-table')
+    // The scripted model and the random mover have rated games from the series above.
+    if ((await page.locator('.rank-table tbody tr').count()) < 2) {
+      throw new Error('the rankings do not list the competitors')
+    }
+    await page.locator('.rank-table tbody tr').first().click()
+    await page.waitForSelector('.rank-detail')
+    if (!(await text('.rank-detail')).includes('Rated games'))
+      throw new Error('no figures are shown')
+  })
+
+  await check('a game can start from a typed-in position, and a bad one is refused', async () => {
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    // The last game played is still on show: leave it for the form.
+    await page.getByRole('button', { name: 'New game' }).click()
+    await page.waitForSelector('.setup')
+    // Two random movers, so no model is called.
+    await page.locator('.seat-picker').nth(0).locator('select').first().selectOption('random')
+    await page.locator('.seat-picker').nth(1).locator('select').first().selectOption('random')
+    await page.getByRole('radio', { name: /From a position/ }).check()
+    const fen = page.getByRole('textbox', { name: 'Starting position as FEN' })
+    await fen.fill('this is not a position')
+    await page.getByRole('button', { name: 'Start game' }).click()
+    await page.waitForSelector('.setup-error')
+    if (!(await text('.setup-error')).includes('starting position')) {
+      throw new Error('the bad position was not refused in words')
+    }
+    // King and pawn against king: the game starts from there. Step mode holds it at the
+    // start, since two random movers would otherwise be done before it could be looked at.
+    await fen.fill('8/8/4k3/8/8/4K3/4P3/8 w - - 0 1')
+    await page.getByRole('checkbox', { name: /Step mode/ }).check()
+    await page.getByRole('button', { name: 'Start game' }).click()
+    await page.waitForSelector('.game')
+    // Three pieces on the board (the board library also keeps one hidden piece of its own).
+    await page.waitForFunction(
+      () => document.querySelectorAll('.board piece:not(.ghost)').length === 3
+    )
+    await page.getByRole('button', { name: 'End the game…' }).click()
+    await page.getByRole('button', { name: 'No result' }).click()
+    await page.getByRole('button', { name: 'New game' }).click()
+  })
+
+  await check('a game can start after an opening', async () => {
+    await page.getByRole('radio', { name: /After an opening/ }).check()
+    await page.getByRole('combobox', { name: 'Opening' }).selectOption('Italian Game')
+    await page.getByRole('button', { name: 'Start game' }).click()
+    await page.waitForSelector('.game')
+    // The Italian Game here is eight half-moves, all marked as the opening.
+    await page.waitForFunction(
+      () => document.querySelectorAll('.sheet-move[data-opening]').length === 8
+    )
+    await page.getByRole('button', { name: 'End the game…' }).click()
+    await page.getByRole('button', { name: 'No result' }).click()
+    await page.getByRole('button', { name: 'New game' }).click()
+    // Left as it was found, for whatever runs next.
+    await page.getByRole('radio', { name: /The usual starting position/ }).check()
+    await page.getByRole('checkbox', { name: /Step mode/ }).uncheck()
+  })
+
   // The engine is downloaded separately, so these run only where it is installed.
   const routes = await page.evaluate(() => window.api.getRouteStatus())
   if (routes.engine.found) {
+    // The new-game form is on show; the game is started behind it and found on reload.
     await page.getByRole('button', { name: 'Play', exact: true }).click()
-    await page.getByRole('button', { name: 'New game' }).click()
     const fifth = await start({
       white: { route: 'stockfish', elo: routes.engine.eloMin, moveTimeMs: 100 },
       black: scripted(''),

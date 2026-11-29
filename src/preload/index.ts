@@ -24,6 +24,7 @@ const api: Api = {
   savePgn: call('savePgn'),
   importPgn: call('importPgn'),
   analyseGame: call('analyseGame'),
+  getStats: call('getStats'),
   listSeries: call('listSeries'),
   estimateSeries: call('estimateSeries'),
   startSeries: call('startSeries'),

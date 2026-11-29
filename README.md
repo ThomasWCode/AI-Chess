@@ -26,6 +26,11 @@ This repository is being built in stages. The plan is in [docs/PLAN.md](docs/PLA
   - **Talk** on a model's plate opens a conversation with it. Said aside, it goes to a copy of the model's conversation and the game never sees it. Said in the game, the model remembers it as it plays, and the game stops counting for ratings. A model can still be asked about a game after it is over, until the app is closed.
   - **Series** queues many games between two or more competitors and plays them without you watching. Every pair meets in every round, swapping colours from round to round. A series never stops to ask about an illegal move: it asks again a set number of times, then that side forfeits.
   - A series with a paid seat shows what it is likely to cost, from what those competitors' earlier games cost, and takes a spending cap. It pauses at the cap, and when a game stops on an error, and waits for you; it comes back paused if the app was closed while it ran.
+- **0.6.0:** rankings, openings and starting positions.
+  - **Rankings** rates every competitor by Glicko-2, which keeps beside each rating how unsure it is: shown as `1642 ± 86`, and wide until a competitor has played many games. Stockfish at a set strength keeps the rating it was set to, so anyone who has played it is tied to a known scale.
+  - Click a competitor for its figures: score by colour, accuracy and errors a game, illegal answers, forfeits, how many moves it lasted before its first illegal answer, time and tokens a move, cost, and its record against each opponent.
+  - Results and ratings count only games that count: one with an illegal move let stand, a forced move, a result you decided, a tool used, or words said into it is left out. How a competitor played is taken over all its finished games.
+  - A game can start after one of 26 named openings, or from any position given as FEN. A series can use the whole set of openings in turn, or the ones you tick, with each pair playing each opening from both sides.
 
 ## Running it from source
 
@@ -99,7 +104,7 @@ node scripts/shot.mjs shot.png Settings --dark
 - `src/preload`: the one door between the UI and the main process.
   - `games.ts`: the games being played now; `index.ts` connects it to the window.
 - `src/renderer`: the UI (React). The board is [chessground](https://github.com/lichess-org/chessground).
-- `src/shared`: types both sides use.
+- `src/shared`: types both sides use, and what is worked out from games alone: ratings, statistics and the set of openings.
 
 ## Licence
 
