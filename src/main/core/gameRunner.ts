@@ -322,7 +322,7 @@ export class GameRunner {
           if (controller.signal.aborted) return null
           // Counted as it comes: what it cost was spent, whatever becomes of the move.
           this.account(color, answer)
-          return await this.paced(player, color, answer, asked, controller.signal)
+          return await this.paced(player, answer, asked, controller.signal)
         } catch (error) {
           if (controller.signal.aborted || isAbort(error)) return null
           if (!(error instanceof RateLimitError)) throw error
@@ -353,7 +353,6 @@ export class GameRunner {
    */
   private async paced(
     player: Player,
-    color: Color,
     answer: PlayerAnswer,
     asked: number,
     signal: AbortSignal
