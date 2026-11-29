@@ -9,12 +9,14 @@ import { join, resolve } from 'node:path'
 const RELEASE = 'https://api.github.com/repos/official-stockfish/Stockfish/releases/latest'
 const dir = resolve('engines')
 
+// From Stockfish 19 one download serves every processor of a kind, under a new name.
 const wanted = {
   'win32-x64': /windows-x86-64.*\.zip$/,
   'win32-arm64': /windows-arm64.*\.zip$/,
-  'linux-x64': /ubuntu-x86-64.*\.tar$/,
-  'darwin-arm64': /macos-m1.*\.tar$/,
-  'darwin-x64': /macos-x86-64.*\.tar$/
+  'linux-x64': /(linux|ubuntu)-x86-64.*\.tar(\.gz)?$/,
+  'linux-arm64': /linux-arm64.*\.tar(\.gz)?$/,
+  'darwin-arm64': /macos-(universal|m1).*\.tar(\.gz)?$/,
+  'darwin-x64': /macos-(universal|x86-64).*\.tar(\.gz)?$/
 }[`${process.platform}-${process.arch}`]
 if (!wanted) {
   console.error(`No Stockfish download is known for ${process.platform} ${process.arch}.`)

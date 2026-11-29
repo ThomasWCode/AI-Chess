@@ -13,7 +13,8 @@ if (shots) mkdirSync(shots, { recursive: true })
 
 const env = {
   ...process.env,
-  AI_CHESS_HIDDEN: '1',
+  // On a runner the screen is a pretend one, and a window that is not on it cannot be photographed.
+  AI_CHESS_HIDDEN: process.env.CI ? '' : '1',
   AI_CHESS_E2E: '1',
   AI_CHESS_DATA_DIR: mkdtempSync(join(tmpdir(), 'aichess-e2e-'))
 }
