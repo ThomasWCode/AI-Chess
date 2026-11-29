@@ -400,7 +400,12 @@ try {
 
   await check('a model playing blind can be asked where it thinks the pieces are', async () => {
     await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 2)
-    await page.getByRole('button', { name: 'Ask where it thinks the pieces are' }).click()
+    // Not while it thinks: its answer could reach its memory before the board.
+    const ask = page.getByRole('button', { name: 'Ask where it thinks the pieces are' })
+    if (await ask.isEnabled()) throw new Error('it can be asked while it is thinking')
+    await page.getByRole('button', { name: 'Stop waiting' }).click()
+    await page.getByRole('button', { name: 'Resume' }).waitFor()
+    await ask.click()
     await page.waitForSelector('.card-recall')
     const card = await page.locator('.card-recall').textContent()
     if (!card.includes('4 squares wrong')) throw new Error(`the card says "${card}"`)
