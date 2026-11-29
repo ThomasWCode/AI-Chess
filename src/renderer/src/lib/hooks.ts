@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { GameView } from '@shared/types'
+import type { GameSnapshot, GameView } from '@shared/types'
 
 /** The live state of a game: fetched once, then kept current by the main process's updates. */
 export function useGame(id: string | null): GameView | null {
@@ -21,6 +21,25 @@ export function useGame(id: string | null): GameView | null {
   }, [id])
 
   return view && view.game.id === id ? view : null
+}
+
+/** The games being played now, kept current by the main process's updates. Newest first. */
+export function useActiveGames(): GameSnapshot[] {
+  const [games, setGames] = useState<GameSnapshot[]>([])
+  useEffect(() => {
+    const put = (all: GameSnapshot[], game: GameSnapshot): GameSnapshot[] => {
+      const rest = all.filter((g) => g.id !== game.id)
+      if (game.status === 'finished' || game.status === 'interrupted') {
+        return rest.length === all.length ? all : rest
+      }
+      return [...rest, game].sort((a, b) => b.createdAt - a.createdAt)
+    }
+    window.api.listActiveGames().then((active) => {
+      setGames((all) => active.reduce((sum, view) => put(sum, view.game), all))
+    })
+    return window.api.onGameUpdate(({ game }) => setGames((all) => put(all, game)))
+  }, [])
+  return games
 }
 
 /** The time now, refreshed a few times a second while `running` is true. */

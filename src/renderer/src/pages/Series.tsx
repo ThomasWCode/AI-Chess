@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   DEFAULT_MAX_PLIES,
+  asPlayed,
   competitorLabel,
   type Route,
   type RouteStatus,
@@ -44,7 +45,8 @@ interface Draft {
   competitors: SeatSpec[]
   gamesPerPairing: number
   illegalRetries: number
-  commentary: boolean
+  /** Kept by a version that settled it for all of them at once. */
+  commentary?: boolean
   maxPlies: number
   budgetUsd: number
   /** Which openings the games start from: none, all of the set, or the ones picked. */
@@ -60,7 +62,6 @@ const FIRST_DRAFT: Draft = {
   ],
   gamesPerPairing: 4,
   illegalRetries: 3,
-  commentary: false,
   maxPlies: DEFAULT_MAX_PLIES,
   budgetUsd: 2
 }
@@ -72,7 +73,7 @@ function toConfig(draft: Draft): SeriesConfig {
     competitors: draft.competitors,
     gamesPerPairing: draft.gamesPerPairing,
     illegalRetries: draft.illegalRetries,
-    commentary: draft.commentary,
+    commentary: false,
     maxPlies: draft.maxPlies,
     budgetUsd: paid ? draft.budgetUsd : undefined,
     openings:
@@ -89,7 +90,12 @@ function NewSeries(props: {
   onStarted: (id: string) => void
   onCancel: () => void
 }): React.JSX.Element {
-  const [draft, setDraft] = useStored<Draft>('series-draft', FIRST_DRAFT)
+  const [stored, setDraft] = useStored<Draft>('series-draft', FIRST_DRAFT)
+  // A draft kept by a version that settled the reasons for all of them at once.
+  const draft: Draft = {
+    ...stored,
+    competitors: stored.competitors.map((seat) => asPlayed(stored, seat))
+  }
   const [estimate, setEstimate] = useState<SeriesEstimate | null>(null)
   const [reason, setReason] = useState<string | null>(null)
   const [agreed, setAgreed] = useState(false)
@@ -223,14 +229,6 @@ function NewSeries(props: {
             />{' '}
             half-moves
           </span>
-        </label>
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={draft.commentary}
-            onChange={(e) => set({ commentary: e.target.checked })}
-          />
-          <span>Ask for a line of reasoning with each move</span>
         </label>
       </fieldset>
 

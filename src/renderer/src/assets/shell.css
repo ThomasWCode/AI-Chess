@@ -57,6 +57,45 @@
   font-weight: 620;
 }
 
+.rail-live[data-wants] {
+  color: var(--flag);
+}
+
+/* The games being played, when there is another to go to than the one on show. */
+.rail-games {
+  display: grid;
+  gap: var(--gap-1);
+  margin-top: var(--gap-3);
+}
+
+.rail-games p {
+  padding: 0 var(--gap-3);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.rail-games button {
+  padding: var(--gap-1) var(--gap-3);
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+.rail-games button[aria-current] {
+  border-color: var(--rule);
+}
+
+.rail-games button[data-wants] {
+  border-color: var(--flag);
+}
+
+.rail-games button > span,
+.rail-games button > small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rail-foot {
   margin-top: auto;
   padding: 0 var(--gap-3);
