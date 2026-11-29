@@ -58,6 +58,8 @@ export class ScriptedBackend implements LlmBackend {
 /** A player that gives the next answer of a script: move text, or a function of the turn. */
 export class ScriptedPlayer implements Player {
   readonly turns: TurnRequest[] = []
+  /** Set by a test that asks where the pieces are. */
+  recall?: Player['recall']
 
   constructor(
     readonly seat: SeatSpec,

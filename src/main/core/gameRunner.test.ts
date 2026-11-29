@@ -366,6 +366,43 @@ describe('admin controls', () => {
   })
 })
 
+describe('asking where the pieces are', () => {
+  it('keeps the answer with the game, counts its cost, and leaves the game counting', async () => {
+    const blind = modelSeat({ infoLevel: 'blind' })
+    const { runner, white } = game(['e4'], [], { white: blind })
+    let answer: (text: string) => void = () => undefined
+    const asked: string[] = []
+    white.recall = (request) => {
+      asked.push(request.fen)
+      return new Promise((resolve) => {
+        answer = (text) => resolve({ text, costUsd: 0.01 })
+      })
+    }
+    void runner.run()
+    await expect(runner.recall('w')).rejects.toThrow('not made a move')
+    await until(runner, (s) => s.thinking?.color === 'b')
+    const first = runner.recall('w')
+    await expect(runner.recall('w')).rejects.toThrow('asked already')
+    const before = runner.snapshot().fen
+    // The game goes on while it answers; the answer is about the board it was asked of.
+    runner.forceMove({ from: 'e7', to: 'e5' })
+    await until(runner, (s) => s.moves.length === 2)
+    answer('FEN: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+    expect(asked).toEqual([before])
+    // It forgot that e4 was played: two squares.
+    expect(await first).toMatchObject({ color: 'w', ply: 1, wrong: 2 })
+    const now = runner.snapshot()
+    expect(now.recalls).toHaveLength(1)
+    expect(now.white.costUsd).toBeCloseTo(0.012)
+    expect(now.flags.interfered).toBeUndefined()
+    expect(now.chat).toEqual([])
+    const second = runner.recall('w')
+    answer('I have lost track.')
+    expect((await second).wrong).toBeUndefined()
+    runner.abort()
+  })
+})
+
 describe('what a model says as it thinks', () => {
   it('is passed on with the move it is about, and nothing after it is cut short', async () => {
     const { runner, white } = game([], [], { openingMoves: ['e4', 'e5'] })

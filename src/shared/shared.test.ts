@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
-import { barView, evalGraph, materialLead, piecesTaken, soundFor } from './display'
+import {
+  barView,
+  comparePlacements,
+  evalGraph,
+  materialLead,
+  pieceWords,
+  piecesTaken,
+  readPlacement,
+  soundFor,
+  whyNoRecall
+} from './display'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
 import { DEFAULT_SETTINGS, cleanSettings, effectivePrices, reanalysisMs } from './settings'
@@ -124,6 +134,52 @@ describe('the sound a change makes', () => {
       soundFor(at([]), at([], { status: 'finished', termination: 'checkmate' }), true)
     ).toBeNull()
     expect(soundFor(at([]), at([], { status: 'waiting-for-limit' }), true)).toBe('wants')
+  })
+})
+
+describe('where a model believes the pieces are', () => {
+  const start = START_FEN.split(' ')[0]
+
+  it('is read out of its answer, whatever is round it', () => {
+    expect(readPlacement(`FEN: ${START_FEN}`)).toBe(start)
+    expect(readPlacement(`I think it is \`${start}\`, with White to move.`)).toBe(start)
+    // The last one given is the one it settled on.
+    expect(readPlacement(`8/8/8/8/8/8/8/8 or rather ${start}`)).toBe(start)
+  })
+
+  it('is not read out of something that is not a board', () => {
+    expect(readPlacement('I have lost track.')).toBeUndefined()
+    expect(readPlacement('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP')).toBeUndefined()
+    expect(readPlacement('rnbqkbnr/pppppppp/9/8/8/8/PPPPPPPP/RNBQKBNR')).toBeUndefined()
+    expect(readPlacement('rnbqkbnr/ppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')).toBeUndefined()
+  })
+
+  it('is compared with the board square by square, and on nothing else', () => {
+    expect(comparePlacements(START_FEN, start)).toEqual([])
+    // The same pieces with another side to move and no castling is the same board.
+    expect(comparePlacements(`${start} b - - 4 9`, start)).toEqual([])
+    const moved = START_FEN.replace('PPPPPPPP/RNBQKBNR', 'PPPP1PPP/RNBQKBNR').replace(
+      '/8/8/8/8/',
+      '/8/8/4P3/8/'
+    )
+    expect(comparePlacements(moved, start)).toEqual([
+      { square: 'e4', real: 'P', believed: null },
+      { square: 'e2', real: null, believed: 'P' }
+    ])
+    expect(pieceWords('n')).toBe('a black knight')
+    expect(pieceWords('K')).toBe('a white king')
+    expect(pieceWords(null)).toBe('nothing')
+  })
+
+  it('can be asked only of a model playing blind that has moved', () => {
+    const blind = model('a')
+    const played = game(blind, { ...model('b'), infoLevel: 'board' }, '1-0', {}, [{}, {}])
+    expect(whyNoRecall(played, 'w')).toBeNull()
+    expect(whyNoRecall(played, 'b')).toContain('nothing to remember')
+    expect(whyNoRecall(game(blind, blind, '1-0', {}, [{}]), 'b')).toContain('not made a move')
+    expect(whyNoRecall(game(blind, blind, '1-0', {}, [{ source: 'opening' }]), 'w')).toContain(
+      'not made a move'
+    )
   })
 })
 

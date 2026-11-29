@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { START_FEN, type MoveRecord } from '@shared/types'
 import { playLine } from './rules'
-import { moveListText, retryMessage, systemPrompt, turnMessage, type TurnFacts } from './prompts'
+import {
+  moveListText,
+  recallQuestion,
+  retryMessage,
+  systemPrompt,
+  turnMessage,
+  type TurnFacts
+} from './prompts'
 
 function movesOf(sans: string[], source: MoveRecord['source'] = 'player'): MoveRecord[] {
   let fen = START_FEN
@@ -46,6 +53,20 @@ describe('systemPrompt', () => {
 
   it('asks for a line of reasoning only when commentary is on', () => {
     expect(systemPrompt({ color: 'w', infoLevel: 'board', commentary: true })).toContain('WHY:')
+  })
+})
+
+describe('recallQuestion', () => {
+  it('asks for the position and tells nothing of it, word for word', () => {
+    expect(recallQuestion('')).toBe(
+      [
+        "This is a side conversation with the game's organiser. It is not part of the game: do not give a move.",
+        'Give the position as you remember it now, as FEN, on one line and nothing else: `FEN: <the position>`.'
+      ].join('\n\n')
+    )
+    expect(recallQuestion('1... e5 2. Nf3')).toContain(
+      'These moves have been played since you were last told the position: 1... e5 2. Nf3'
+    )
   })
 })
 

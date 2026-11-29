@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { saidForMove } from '@shared/display'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { comparePlacements, pieceWords, saidForMove } from '@shared/display'
 import {
   colorName,
   isLlmRoute,
@@ -9,6 +9,7 @@ import {
   type Color,
   type GameSnapshot,
   type MoveRecord,
+  type Recall,
   type TranscriptEntry
 } from '@shared/types'
 import { classMark, clock, duration, money, tokens } from '../lib/format'
@@ -170,6 +171,54 @@ function Card(props: {
   )
 }
 
+/** Where a model playing blind said the pieces were, against where they are. */
+function RecallCard(props: {
+  game: GameSnapshot
+  recall: Recall
+  onShow: (recall: Recall) => void
+}): React.JSX.Element {
+  const { game, recall } = props
+  const seat = recall.color === 'w' ? game.white : game.black
+  const move = game.moves[recall.ply - 1]
+  const wrong = recall.placement
+    ? comparePlacements(move ? move.fenAfter : game.startFen, recall.placement)
+    : []
+  return (
+    <article className="card card-recall" data-color={recall.color} data-whole>
+      <header>
+        <span className="card-who">
+          Where {seatTitle(seat.spec)}, {colorName(recall.color)}, thinks the pieces are
+          {move ? `, after ${moveNumberOf(move)}${move.color === 'w' ? '.' : '…'} ${move.san}` : ''}
+        </span>
+      </header>
+      {!recall.placement ? (
+        <>
+          <p>Its answer is not a position the app can read.</p>
+          <pre className="card-reply">{recall.text}</pre>
+        </>
+      ) : wrong.length === 0 ? (
+        <p>It has every piece right.</p>
+      ) : (
+        <>
+          <p>
+            {wrong.length} square{wrong.length === 1 ? '' : 's'} wrong.{' '}
+            <button className="link" onClick={() => props.onShow(recall)}>
+              Show what it believes
+            </button>
+          </p>
+          <ul className="card-wrong">
+            {wrong.map(({ square, real, believed }) => (
+              <li key={square}>
+                {square}: it believes {pieceWords(believed)}, and there is {pieceWords(real)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </article>
+  )
+}
+
 /** The move being thought about: the clock, and what the model says as it thinks. */
 function LiveCard(props: { game: GameSnapshot; text: string }): React.JSX.Element | null {
   const { game, text } = props
@@ -218,6 +267,7 @@ export function ThinkingPanel(props: {
   onShow: (ply: number) => void
   onLine: OnLine
   onConversation: (color: Color) => void
+  onRecall: (recall: Recall) => void
 }): React.JSX.Element {
   const { game, shown } = props
   const [side, setSide] = useState<'both' | Color>('both')
@@ -245,7 +295,7 @@ export function ThinkingPanel(props: {
     if (props.atLatest && following.current && list.current) {
       list.current.scrollTop = list.current.scrollHeight
     }
-  }, [game.moves.length, game.unplayedAttempts, props.atLatest, side])
+  }, [game.moves.length, game.recalls?.length, game.unplayedAttempts, props.atLatest, side])
 
   // Choosing a move anywhere brings its card into view.
   useEffect(() => {
@@ -262,6 +312,16 @@ export function ThinkingPanel(props: {
 
   const seatOf = (color: Color): GameSnapshot['white'] => (color === 'w' ? game.white : game.black)
   const moves = game.moves.filter((move) => side === 'both' || move.color === side)
+  // After the card of the move it was asked at, or of the last before it that is listed.
+  const recallsAt = (ply: number): React.JSX.Element[] => {
+    const listed = [0, ...moves.map((move) => move.ply)]
+    return (game.recalls ?? [])
+      .filter((recall) => side === 'both' || recall.color === side)
+      .filter((recall) => Math.max(...listed.filter((p) => p <= recall.ply)) === ply)
+      .map((recall) => (
+        <RecallCard key={recall.at} game={game} recall={recall} onShow={props.onRecall} />
+      ))
+  }
   const note = silentRoutes(game)
   const last = game.unplayedAttempts
 
@@ -298,20 +358,23 @@ export function ThinkingPanel(props: {
         }}
       >
         {!moves.length && !game.thinking && <p className="sheet-empty">No moves yet.</p>}
+        {recallsAt(0)}
         {moves.map((move) => (
-          <Card
-            key={`${move.ply}:${move.uci}`}
-            move={move}
-            name={seatTitle(seatOf(move.color).spec)}
-            shown={move.ply === shown}
-            model={isLlmRoute(seatOf(move.color).spec.route)}
-            kept={kept}
-            marks={props.marks}
-            transcript={transcripts?.[move.color]}
-            onWantTranscript={() => setWanted(true)}
-            onShow={() => props.onShow(move.ply)}
-            onLine={props.onLine}
-          />
+          <Fragment key={`${move.ply}:${move.uci}`}>
+            <Card
+              move={move}
+              name={seatTitle(seatOf(move.color).spec)}
+              shown={move.ply === shown}
+              model={isLlmRoute(seatOf(move.color).spec.route)}
+              kept={kept}
+              marks={props.marks}
+              transcript={transcripts?.[move.color]}
+              onWantTranscript={() => setWanted(true)}
+              onShow={() => props.onShow(move.ply)}
+              onLine={props.onLine}
+            />
+            {recallsAt(move.ply)}
+          </Fragment>
         ))}
         {game.thinking && (side === 'both' || game.thinking.color === side) && (
           <LiveCard game={game} text={live} />

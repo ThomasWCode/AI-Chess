@@ -4,6 +4,7 @@
 import type { Color, InfoLevel, SeatSpec } from '@shared/types'
 import { findMove } from '../core/reading'
 import {
+  recallQuestion,
   retryMessage,
   sideChatPreamble,
   systemPrompt,
@@ -191,6 +192,19 @@ export class LlmPlayer implements Player {
     // Kept only now that the message has gone, so a request that failed is told it all again.
     this.side = session
     this.sideKnows = now
+    this.record('model', 'side-chat', reply.text, turn.moves.length)
+    return reply
+  }
+
+  async recall(turn: TurnRequest, signal?: AbortSignal): Promise<ChatAnswer> {
+    if (this.level !== 'blind' || !this.session) {
+      throw new Error('It has no memory of the game to be asked about.')
+    }
+    // A copy of its own each time: an earlier conversation may have told it where the pieces are.
+    const copy = this.session.fork()
+    const message = recallQuestion(moveListText(turn.moves.slice(this.told)))
+    this.record('admin', 'side-chat', message, turn.moves.length)
+    const reply = await copy.send(message, signal)
     this.record('model', 'side-chat', reply.text, turn.moves.length)
     return reply
   }

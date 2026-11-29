@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Chessground } from 'chessground'
 import type { Api as BoardApi } from 'chessground/api'
 import type { DrawShape } from 'chessground/draw'
-import type { Key } from 'chessground/types'
+import type { Key, Role } from 'chessground/types'
 import type { Color, SquareMove } from '@shared/types'
 
 export interface BoardArrow {
@@ -27,6 +27,8 @@ export interface BoardProps {
   mode: 'view' | 'legal' | 'free'
   destinations?: Record<string, string[]>
   arrows?: BoardArrow[]
+  /** Squares a model has wrong, with the piece it believes is there, if any, as a FEN letter. */
+  beliefs?: { square: string; believed: string | null }[]
   onMove?: (move: SquareMove) => void
 }
 
@@ -36,6 +38,15 @@ const PROMOTIONS: { piece: NonNullable<SquareMove['promotion']>; name: string }[
   { piece: 'b', name: 'Bishop' },
   { piece: 'n', name: 'Knight' }
 ]
+
+const ROLES: Record<string, Role> = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king'
+}
 
 const side = (color: Color): 'white' | 'black' => (color === 'w' ? 'white' : 'black')
 
@@ -74,6 +85,18 @@ export function Board(props: BoardProps): React.JSX.Element {
       dest: arrow.to as Key,
       brush: arrow.kind === 'flag' ? 'red' : 'green'
     }))
+    for (const { square, believed } of props.beliefs ?? []) {
+      if (!believed) continue
+      // Drawn faintly, over whatever is really there.
+      shapes.push({
+        orig: square as Key,
+        piece: {
+          role: ROLES[believed.toLowerCase()],
+          color: believed === believed.toLowerCase() ? 'black' : 'white',
+          scale: 0.9
+        }
+      })
+    }
     api.set({
       fen: props.fen,
       orientation: side(props.bottom),
@@ -101,6 +124,11 @@ export function Board(props: BoardProps): React.JSX.Element {
           }
         }
       },
+      highlight: {
+        custom: new Map(
+          (props.beliefs ?? []).map(({ square }) => [square as Key, 'believed-wrong'])
+        )
+      },
       drawable: { autoShapes: shapes }
     })
   }, [
@@ -111,7 +139,8 @@ export function Board(props: BoardProps): React.JSX.Element {
     props.lastMove,
     props.mode,
     props.destinations,
-    props.arrows
+    props.arrows,
+    props.beliefs
   ])
 
   return (

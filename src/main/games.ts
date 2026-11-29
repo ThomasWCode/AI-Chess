@@ -247,11 +247,21 @@ export class GameManager {
     }
   }
 
-  async chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome> {
+  /** Asks a model playing blind where it thinks the pieces are. */
+  recall(id: string, color: Color): Promise<Outcome> {
+    return this.said(id, (runner) => runner.recall(color))
+  }
+
+  chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome> {
+    return this.said(id, (runner) => runner.chat(color, message, mode))
+  }
+
+  /** Something said to a model of a game, which is then saved with it. */
+  private async said(id: string, say: (runner: GameRunner) => Promise<unknown>): Promise<Outcome> {
     const runner = this.runners.get(id)
     if (!runner) return { ok: false, error: 'That game is not being played.' }
     try {
-      await runner.chat(color, message, mode)
+      await say(runner)
       this.resave(id)
       // A game that is still being played has its cost counted when it ends. One that is
       // over has been counted already, so whoever keeps a tally is told it has grown.

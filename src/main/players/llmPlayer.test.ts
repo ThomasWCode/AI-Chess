@@ -167,6 +167,32 @@ describe('talking to a player', () => {
     expect(backend.sent[0].message).toContain('Note from the organiser: Play faster.')
   })
 
+  it('asks a blind player where the pieces are on a fresh copy each time', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4', 'FEN: one', 'FEN: two', 'MOVE: Nf3'])
+    const player = new LlmPlayer(modelSeat({ infoLevel: 'blind' }), 'w', backend, {
+      commentary: false
+    })
+    await expect(player.recall(turn([]))).rejects.toThrow('no memory')
+    await player.requestMove(turn([]), signal)
+    expect((await player.recall(turn(['e4', 'e5']))).text).toBe('FEN: one')
+    expect((await player.recall(turn(['e4', 'e5']))).text).toBe('FEN: two')
+    const [move, first, second] = backend.sent
+    // Two copies, neither of them the game's own conversation.
+    expect(new Set([move.session, first.session, second.session]).size).toBe(3)
+    expect(first.message).toContain('since you were last told the position: 1. e4 e5')
+    expect(first.message).not.toMatch(/Position \(FEN\)|rnbqkbnr/)
+    // The game carries on from where it was.
+    await player.requestMove(turn(['e4', 'e5']), signal)
+    expect(backend.sent[3].session).toBe(move.session)
+  })
+
+  it('does not ask a player that is shown the board', async () => {
+    const backend = new ScriptedBackend(['MOVE: e4'])
+    const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: false })
+    await player.requestMove(turn([]), signal)
+    await expect(player.recall(turn(['e4']))).rejects.toThrow('no memory')
+  })
+
   it('keeps a transcript of everything said', async () => {
     const backend = new ScriptedBackend(['MOVE: e4'])
     const player = new LlmPlayer(modelSeat(), 'w', backend, { commentary: false }, () => 1000)

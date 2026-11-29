@@ -4,6 +4,7 @@
 //
 //   script:Qh5|e4      answers "MOVE: Qh5", then "MOVE: e4", then the first legal move it is
 //                      shown each turn (so seat it at the "board and legal moves" level)
+//   script:fen=<placement>|e4   answers that when asked where the pieces are, and then as above
 //   script:wait        says what it is thinking, and thinks until it is stopped
 
 import type { LlmBackend, LlmReply, LlmSession } from '../players/types'
@@ -24,6 +25,7 @@ export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
     .slice(PREFIX.length)
     .split('|')
     .filter((part) => part.length > 0)
+  const board = script[0]?.startsWith('fen=') ? script.shift()!.slice('fen='.length) : ''
   const session: LlmSession = {
     send: (message, signal, onThinking) =>
       new Promise<LlmReply>((resolve, reject) => {
@@ -43,8 +45,13 @@ export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
           const talk = /organiser|side conversation/i.test(message)
           if (!talk && script[0] === 'wait') return
           const move = talk ? '' : script.length ? script.shift()! : firstLegalMove(message)
+          const asked = /as you remember it now, as FEN/.test(message)
           resolve({
-            text: talk ? 'A scripted reply to what you said.' : `MOVE: ${move}`,
+            text: asked
+              ? `FEN: ${board || 'I have lost it.'}`
+              : talk
+                ? 'A scripted reply to what you said.'
+                : `MOVE: ${move}`,
             durationMs: delayMs,
             usage: { inputTokens: 120, outputTokens: 8 },
             costUsd: 0.0004
