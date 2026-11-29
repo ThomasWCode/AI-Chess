@@ -25,6 +25,8 @@ export interface GameManagerDeps {
   onUpdate: (view: GameView) => void
   /** Called with a game's final state. */
   onFinished?: (game: GameSnapshot, seriesId?: string) => void
+  /** Called when a game that is already over costs more: a model was talked to after it. */
+  onSpentAfterEnd?: (game: GameSnapshot, seriesId?: string) => void
   /** Called after every move, for the engine to look at it. */
   onMove?: (runner: GameRunner, ply: number) => void
 }
@@ -204,6 +206,12 @@ export class GameManager {
     try {
       await runner.chat(color, message, mode)
       this.resave(id)
+      // A game that is still being played has its cost counted when it ends. One that is
+      // over has been counted already, so whoever keeps a tally is told it has grown.
+      const game = runner.snapshot()
+      if (game.status === 'finished' || game.status === 'interrupted') {
+        this.deps.onSpentAfterEnd?.(game, this.series.get(id))
+      }
       return { ok: true }
     } catch (error) {
       return fail(error)

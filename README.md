@@ -22,6 +22,10 @@ This repository is being built in stages. The plan is in [docs/PLAN.md](docs/PLA
   - Stockfish looks at every move as it is played: an evaluation bar beside the board, a graph of the game, a mark on each inaccuracy (`?!`), mistake (`?`) and blunder (`??`), and an accuracy figure for each side. One button hides all of it. None of it is ever shown to a player.
   - Stockfish can also take a seat, at full strength or limited to a rating, which ties the models' results to a known scale.
   - **Library** lists every game. Open one to replay it: step with the buttons or the arrow keys, play it through, save it as PGN, have the engine look again for longer, or delete it. PGN files from elsewhere can be brought in.
+- **0.5.0:** talking to the models, and series.
+  - **Talk** on a model's plate opens a conversation with it. Said aside, it goes to a copy of the model's conversation and the game never sees it. Said in the game, the model remembers it as it plays, and the game stops counting for ratings. A model can still be asked about a game after it is over, until the app is closed.
+  - **Series** queues many games between two or more competitors and plays them without you watching. Every pair meets in every round, swapping colours from round to round. A series never stops to ask about an illegal move: it asks again a set number of times, then that side forfeits.
+  - A series with a paid seat shows what it is likely to cost, from what those competitors' earlier games cost, and takes a spending cap. It pauses at the cap, and when a game stops on an error, and waits for you; it comes back paused if the app was closed while it ran.
 
 ## Running it from source
 
@@ -90,6 +94,7 @@ node scripts/shot.mjs shot.png Settings --dark
   - `core`: the rules, reading a model's reply, the prompts, and the game runner.
   - `players`: the four model routes, the random mover and the human seat.
   - `engine`: talking to Stockfish, and turning its scores into a verdict on each move.
+  - `series`: who plays whom in a series, and running one.
   - `store`: the game files and the SQLite index beside them.
 - `src/preload`: the one door between the UI and the main process.
   - `games.ts`: the games being played now; `index.ts` connects it to the window.

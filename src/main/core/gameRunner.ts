@@ -698,6 +698,10 @@ export class GameRunner {
     const player = this.players[color]
     if (!player.chat) throw new Error(`${this.seats[color].label} cannot be talked to.`)
     if (mode === 'game') {
+      if (this.over) {
+        // Nothing said now could have changed how it played, so the game is left as it stands.
+        throw new Error('The game is over, so nothing can be said into it. Say it aside instead.')
+      }
       if (this.thinking?.color === color) {
         throw new Error(
           'Wait until it has moved, or pause the game, before speaking into its game.'

@@ -27,9 +27,11 @@ export function scriptedBackend(model: string, delayMs = 250): LlmBackend {
     send: (message, signal) =>
       new Promise<LlmReply>((resolve, reject) => {
         const timer = setTimeout(() => {
-          const move = script.length ? script.shift()! : firstLegalMove(message)
+          // Something said by the organiser is answered in words; anything else is a turn.
+          const talk = /organiser|side conversation/i.test(message)
+          const move = talk ? '' : script.length ? script.shift()! : firstLegalMove(message)
           resolve({
-            text: `MOVE: ${move}`,
+            text: talk ? 'A scripted reply to what you said.' : `MOVE: ${move}`,
             durationMs: delayMs,
             usage: { inputTokens: 120, outputTokens: 8 },
             costUsd: 0.0004

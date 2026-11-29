@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { channels, type Api } from '@shared/ipc'
+import { channels, type Api, type ApiEvent } from '@shared/ipc'
+import type { SeriesState } from '@shared/series'
 import type { GameView } from '@shared/types'
 
 /** A call to the main process that waits for its answer. */
-function call<K extends Exclude<keyof Api, 'onGameUpdate'>>(name: K): Api[K] {
+function call<K extends Exclude<keyof Api, ApiEvent>>(name: K): Api[K] {
   return ((...args: unknown[]) => ipcRenderer.invoke(channels[name], ...args)) as Api[K]
 }
 
@@ -23,10 +24,19 @@ const api: Api = {
   savePgn: call('savePgn'),
   importPgn: call('importPgn'),
   analyseGame: call('analyseGame'),
+  listSeries: call('listSeries'),
+  estimateSeries: call('estimateSeries'),
+  startSeries: call('startSeries'),
+  seriesAction: call('seriesAction'),
   onGameUpdate: (listener) => {
     const handler = (_event: IpcRendererEvent, view: GameView): void => listener(view)
     ipcRenderer.on(channels.onGameUpdate, handler)
     return () => ipcRenderer.removeListener(channels.onGameUpdate, handler)
+  },
+  onSeriesUpdate: (listener) => {
+    const handler = (_event: IpcRendererEvent, state: SeriesState): void => listener(state)
+    ipcRenderer.on(channels.onSeriesUpdate, handler)
+    return () => ipcRenderer.removeListener(channels.onSeriesUpdate, handler)
   }
 }
 
