@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 to 1.4.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: 1.1.0 to 1.5.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -446,6 +446,8 @@ A game needs the admin when a model's illegal move waits for a decision, when a 
 ---
 
 ## 1.5.0: thinking shown as it arrives
+
+> **Built.** The probes (one move a route, 29 Nov 2026) found: on the Anthropic API a running summary through the whole of the think; on the OpenAI API a summary in bursts, after about ten seconds of a fifteen-second think; on the Codex CLI no reasoning at all on that move, so its card shows the clock unless the program prints some. Where it differs: each piece says where in the whole it starts, so a window that comes late or misses one puts it together right. The OpenAI call is streamed only for a move; a conversation is asked for whole, as before. The test for the API's refusal of summaries knows both ways it is worded.
 
 For the seconds or minutes a model thinks, the screen shows a clock. Three of the four routes can say more while they work.
 
