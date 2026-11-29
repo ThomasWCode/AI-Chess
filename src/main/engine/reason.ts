@@ -199,8 +199,10 @@ export function reasonFor(
     )
     const first = kept[0]
     const landed = move.uci.slice(2, 4)
-    if (first?.took?.square === landed && first.by === other(mover)) {
-      return told({ kind: 'hangs-moved', piece: first.took.piece, square: landed, won })
+    // Taken at once, and not in an even exchange that something else is lost after.
+    const taken = first?.took?.square === landed && first.by === other(mover)
+    if (taken && lost.includes(first.took!.piece)) {
+      return told({ kind: 'hangs-moved', piece: first.took!.piece, square: landed, won })
     }
     const only = cost.lost.length === 1 && !cost.won.length ? cost.lost[0] : undefined
     const stood = only && parseFen(move.fenAfter).squares[squareIndex(only.square)]

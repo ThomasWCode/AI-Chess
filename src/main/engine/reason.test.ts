@@ -89,6 +89,17 @@ describe('why a move was marked down', () => {
     expect(why).toEqual({ kind: 'hangs-moved', piece: 'n', square: 'e5', won: ['p'] })
   })
 
+  it('blames what is lost after an even exchange, not the piece exchanged', () => {
+    // The rooks go off, and then the knight on f1 falls.
+    const { why } = reason(
+      'r3q2k/8/8/8/2b5/8/3Q4/R4N1K w - - 0 1',
+      'a1a2',
+      ['a8a2', 'd2a2', 'c4f1', 'h1h2', 'h8h7'],
+      ['a1a8', 'e8a8', 'd2d4', 'h8h7', 'd4c4']
+    )
+    expect(why).toMatchObject({ kind: 'loses', lost: ['n'], won: [] })
+  })
+
   it('says that it leaves another piece to be taken', () => {
     const { why } = reason(
       '2r3k1/5ppp/8/8/2B5/8/5PPP/6K1 w - - 0 1',

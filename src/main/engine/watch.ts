@@ -100,6 +100,14 @@ export class Watch {
       watched.pending.add(fen)
       void this.lookAt(game.id, watched, fen, this.deps.analyst.takeOrder())
     }
+    // A move taken back and played again is a new one, and what is known of its position is put
+    // to it at once.
+    for (const move of game.moves) {
+      if (!move.eval && this.deps.analyst.best(move.fenAfter)) {
+        const proper = watched.looked.has(move.fenAfter)
+        this.judgeAround(game.id, watched, move.fenAfter, proper)
+      }
+    }
     // A position taken back is no longer waited for.
     if (watched.pending.size) {
       const there = new Set(positions)
@@ -115,6 +123,8 @@ export class Watch {
 
   /** The app is closing. */
   close(): void {
+    // What a long look has found is kept, although it never ended.
+    for (const [id, watched] of this.games) this.judgeAround(id, watched, watched.current, true)
     this.closed = true
     for (const id of [...this.games.keys()]) this.gone(id)
   }
@@ -177,11 +187,15 @@ export class Watch {
       if (!verdict || JSON.stringify(verdict) === JSON.stringify(move.eval)) continue
       this.deps.setEval(id, move.ply, verdict)
     }
-    if (!write) return
+    if (write) this.write(id, watched)
+  }
+
+  /** Writes a game's file again if any verdict has changed since it was last written. */
+  private write(id: string, watched: Watched): void {
     let changed = false
     for (const move of this.deps.game(id)?.moves ?? []) {
-      if (move.fenAfter !== fen && move.fenBefore !== fen) continue
-      const now = JSON.stringify(move.eval ?? null)
+      if (!move.eval) continue
+      const now = JSON.stringify(move.eval)
       if (watched.written.get(move.ply) === now) continue
       watched.written.set(move.ply, now)
       changed = true
