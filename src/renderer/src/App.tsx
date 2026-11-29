@@ -87,7 +87,10 @@ function App(): React.JSX.Element {
   const engine = routes?.engine.found ?? false
   const active = useActiveGames()
   const wanting = active.some(
-    (game) => game.status === 'awaiting-illegal-decision' || game.status === 'waiting-for-limit'
+    (game) =>
+      game.status === 'awaiting-illegal-decision' ||
+      game.status === 'waiting-for-limit' ||
+      game.capped
   )
   // Offered when there is another game to go to than the one on show.
   const others = active.length > 1 || active.some((game) => game.id !== gameId)

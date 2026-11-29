@@ -71,9 +71,16 @@ export function checkConfig(config: GameConfig): void {
   playLine(start, config.openingMoves ?? [])
   if (!(config.maxPlies >= 1)) throw new Error('The move cap must be at least 1.')
   checkPolicy(config.illegalPolicy)
+  if (config.budgetUsd !== undefined) checkBudget(config.budgetUsd)
   const pace = config.minMoveMs
   if (pace !== undefined && !(pace >= 0 && pace <= 60_000)) {
     throw new Error('The time for a move must be between 0 and 60 seconds.')
+  }
+}
+
+function checkBudget(usd: number): void {
+  if (!(usd > 0 && Number.isFinite(usd))) {
+    throw new Error('The spending cap must be more than nothing.')
   }
 }
 
@@ -220,6 +227,10 @@ export class GameManager {
         case 'set-illegal-policy':
           checkPolicy(action.policy)
           runner.setIllegalPolicy(action.policy)
+          break
+        case 'set-budget':
+          checkBudget(action.budgetUsd)
+          runner.setBudget(action.budgetUsd)
           break
         case 'force-move':
           runner.forceMove(action.move)

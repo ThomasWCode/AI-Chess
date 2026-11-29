@@ -12,6 +12,7 @@ import type {
   Outcome,
   Route,
   RouteStatus,
+  SeatSpec,
   StoredGame,
   ThinkingText,
   TranscriptEntry
@@ -48,6 +49,8 @@ export interface Api {
   listModels(route: Route, refresh?: boolean): Promise<ModelList>
 
   startGame(config: GameConfig): Promise<Outcome<string>>
+  /** The API models of these seats that have no price, whose cost cannot be counted. */
+  unpricedModels(seats: SeatSpec[]): Promise<string[]>
   /** A game being played, or a stored one. */
   getGame(id: string): Promise<GameView | null>
   /** Games being played now, newest first. */
@@ -112,6 +115,7 @@ export const channels = {
   openDataFolder: 'app:open-data',
   listModels: 'models:list',
   startGame: 'game:start',
+  unpricedModels: 'models:unpriced',
   getGame: 'game:get',
   listActiveGames: 'game:active',
   gameAction: 'game:action',

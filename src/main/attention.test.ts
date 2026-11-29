@@ -40,6 +40,15 @@ describe('what a game wants of the admin', () => {
     expect(gameWants(first, snapshot(pending(2)), false)).not.toBeNull()
   })
 
+  it('is to raise a spending cap, once it is reached', () => {
+    const capped = snapshot({ status: 'paused', capped: true, statusNote: 'The cap.' })
+    expect(gameWants(running, capped, false)).toEqual({
+      title: 'a spending cap was reached',
+      body: 'Random mover v Stockfish 1500: The cap.'
+    })
+    expect(gameWants(capped, capped, false)).toBeNull()
+  })
+
   it('is to know of a usage limit, as it is reached', () => {
     const limited = snapshot({ status: 'waiting-for-limit', statusNote: 'limit reached' })
     expect(gameWants(running, limited, true)?.title).toBe('a usage limit was reached')

@@ -37,6 +37,13 @@ describe('checkConfig', () => {
     expect(() => checkConfig(config({ openingMoves: ['e4', 'e4'] }))).toThrow('"e4" is not legal')
   })
 
+  it('refuses a spending cap of nothing', () => {
+    for (const budgetUsd of [0, -1, Number.NaN, Infinity]) {
+      expect(() => checkConfig(config({ budgetUsd }))).toThrow('more than nothing')
+    }
+    expect(() => checkConfig(config({ budgetUsd: 0.01 }))).not.toThrow()
+  })
+
   it('refuses a move cap below one', () => {
     expect(() => checkConfig(config({ maxPlies: 0 }))).toThrow('move cap')
   })

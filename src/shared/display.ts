@@ -302,8 +302,8 @@ export type Sound = 'move' | 'capture' | 'check' | 'wants' | 'end'
 
 /** The sound a change in a game makes, or null when it makes none. */
 export function soundFor(
-  before: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal'> | undefined,
-  after: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'termination'>,
+  before: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'capped'> | undefined,
+  after: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'capped' | 'termination'>,
   /** Whether a series is playing it: the end of each of its games is not news. */
   series = false
 ): Sound | null {
@@ -319,6 +319,7 @@ export function soundFor(
     after.status === 'awaiting-illegal-decision' &&
     (before.status !== after.status ||
       before.pendingIllegal?.attemptNumber !== after.pendingIllegal?.attemptNumber)
+  if (after.capped && !before.capped) return 'wants'
   if (asks || (after.status === 'waiting-for-limit' && before.status !== after.status))
     return 'wants'
   if (after.moves.length <= before.moves.length) return null

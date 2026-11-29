@@ -12,7 +12,7 @@ export interface Want {
 }
 
 /** Where a game stood the last time it was looked at. */
-export type Standing = Pick<GameSnapshot, 'status' | 'pendingIllegal'>
+export type Standing = Pick<GameSnapshot, 'status' | 'pendingIllegal' | 'capped'>
 
 const isOver = (status: GameSnapshot['status']): boolean =>
   status === 'finished' || status === 'interrupted'
@@ -37,6 +37,9 @@ export function gameWants(
       title: 'an illegal move is waiting',
       body: `${who}: ${after.pendingIllegal?.moveText || 'a reply with no move in it'}`
     }
+  }
+  if (after.capped && !before?.capped) {
+    return { title: 'a spending cap was reached', body: `${who}: ${after.statusNote ?? ''}` }
   }
   if (after.status === 'waiting-for-limit' && before?.status !== 'waiting-for-limit') {
     return { title: 'a usage limit was reached', body: after.statusNote ?? who }
@@ -92,7 +95,12 @@ export class Attention {
   game(after: GameSnapshot, ofSeries: boolean): void {
     const want = gameWants(this.games.get(after.id), after, ofSeries)
     if (isOver(after.status)) this.games.set(after.id, { status: after.status })
-    else this.games.set(after.id, { status: after.status, pendingIllegal: after.pendingIllegal })
+    else
+      this.games.set(after.id, {
+        status: after.status,
+        pendingIllegal: after.pendingIllegal,
+        capped: after.capped
+      })
     if (want) this.raise(want)
   }
 

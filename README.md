@@ -76,7 +76,7 @@ The keys are read when a game starts and passed straight to their own SDK. They 
 - **Ratings only compare the competitors with each other** until one has played Stockfish at a set strength, which is the one fixed point on the scale. Stockfish's lowest setting is 1320, which may be stronger than a model playing blind.
 - **The engine looks at each position three times:** a glance of 50 ms, so the bar keeps up with a fast game; a proper look (400 ms unless you change it), on which the marks and the accuracy rest; and then, for the position on the board of a game you play or watch, for as long as the next move takes, up to 15 seconds. The last uses two processor threads while it looks. **Settings** sets its length, and 0 switches it off.
 - **The reason for a marked move comes from the engine's own line and from counting the pieces along it,** and from nothing else. Where no piece is lost in the line it says so, and does not make a reason up. A game judged before 1.2.0 has none until you use "Analyse again" on it.
-- **API seats cost money on every move.** Each game shows what it cost. Prices are in **Settings** and change: check them against the providers' pages.
+- **API seats cost money on every move.** Each game shows what it cost, and can be given a spending cap: it pauses there until you raise it, and goes on counting for ratings. The call that reaches the cap is still paid for, what you say to a model is counted but not held back, and a model with no price cannot be counted towards it. Prices are in **Settings** and change: check them against the providers' pages.
 - **CLI seats use the same subscription limits as your other work.** When a limit is hit the game waits and tries again by itself.
 - **A game does not count for ratings** if an illegal move was let stand, you forced a move or took one back, you decided the result, you spoke into a model's game, or a model used a tool.
 
@@ -125,7 +125,7 @@ npm run e2e
 - `src/shared`: types both sides use, and what is worked out from games alone: ratings, statistics and the set of openings.
 - `CLAUDE.md`: what the Claude reviewer on GitHub, and Claude Code, are told about this repository.
 - `docs/PLAN.md`: the plan this was built from, with a note of where the app differs.
-- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.7.0. Its first lines say how far it has been built.
+- `docs/PLAN_GAME_SCREEN.md`: the plan for the game screen, 1.1.0 to 1.7.0, with a note at the head of each release where the app differs.
 
 ## Licence
 

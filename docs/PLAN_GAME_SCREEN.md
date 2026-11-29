@@ -1,6 +1,6 @@
 # AI Chess: plan for the game screen (1.1.0 to 1.7.0)
 
-> **Status: 1.1.0 to 1.6.0 built, the rest planned.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
+> **Status: built, 1.1.0 to 1.7.0.** Written on 29 Nov 2026 against 1.0.1. Each release below changes this line and marks its own section in the same pull request that builds it. Where a release differs from what is written here, its section says so at its head.
 
 The app works, and the game screen is where it is weakest: parts of it leave the window on a laptop, the engine's view misleads while it catches up, and the thing the app is for, watching what a model says and thinks, is given the smallest box on the screen. This plan fixes what is broken first, then rebuilds the side of the screen around the model's words, then adds the features that make a game worth leaving to run.
 
@@ -497,6 +497,8 @@ A model playing blind is being tested on its memory, and the app shows only the 
 ---
 
 ## 1.7.0: a spending cap for a single game
+
+> **Built.** Where it differs: the cap is met before every request and not only between moves, so an illegal answer is not asked again past it. Reaching it is one of the things the admin is told of. A model with no price can still be seated in a game with a cap: setup says that what it costs cannot be counted.
 
 A series has a cap. A single game at a high effort on a large model has none.
 
