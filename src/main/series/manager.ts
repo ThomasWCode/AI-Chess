@@ -12,6 +12,8 @@ export interface SeriesDeps {
   save: (state: SeriesState) => void
   remove: (id: string) => void
   costHistory: () => CostHistory
+  /** What a game has cost so far, by its id; undefined when the game is not on record. */
+  gameCost: (gameId: string) => number | undefined
   startGame: (config: GameConfig, seriesId: string) => Outcome<string>
   abortGame: (gameId: string) => void
   onUpdate: (state: SeriesState) => void
@@ -30,12 +32,19 @@ export class SeriesManager {
     this.now = deps.now ?? Date.now
     for (const state of deps.load()) {
       // Whatever was being played when the app closed never finished: it is played again.
+      // What it had already spent was real, though, and nothing has counted it yet: the
+      // spending is only added up when a game ends. It is counted here, once, before the
+      // game's id is let go.
+      let recovered = false
       for (const game of state.games) {
         if (game.status === 'playing') {
+          if (game.gameId) state.spentUsd += deps.gameCost(game.gameId) ?? 0
           game.status = 'pending'
           game.gameId = undefined
+          recovered = true
         }
       }
+      if (recovered && state.status !== 'running') deps.save(state)
       if (state.status === 'running') {
         state.status = 'paused'
         state.note = 'The app was closed while this series was running. Resume it to carry on.'
@@ -139,6 +148,13 @@ export class SeriesManager {
     }
 
     const left = state.games.some((g) => g.status === 'pending')
+    if (!left && state.status !== 'stopped') {
+      // Every game is played, so the series is over, whether or not it was paused meanwhile:
+      // a pause asked for during the last game has nothing left to hold back.
+      state.status = 'finished'
+      state.note = undefined
+      return this.changed(state)
+    }
     const cap = state.config.budgetUsd
     if (state.status === 'running' && left && cap !== undefined && state.spentUsd >= cap) {
       state.status = 'paused'

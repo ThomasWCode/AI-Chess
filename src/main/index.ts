@@ -137,6 +137,10 @@ app.whenReady().then(() => {
     save: (state) => store.saveSeries(state),
     remove: (id) => store.deleteSeries(id),
     costHistory: () => store.costHistory(),
+    gameCost: (id) => {
+      const stored = store.loadGame(id)
+      return stored ? stored.game.white.costUsd + stored.game.black.costUsd : undefined
+    },
     startGame: (config, seriesId) => games.start(config, seriesId),
     abortGame: (id) => games.runner(id)?.abort(),
     onUpdate: (state: SeriesState) => toWindows(channels.onSeriesUpdate, state)

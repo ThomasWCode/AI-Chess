@@ -141,6 +141,7 @@ function harness(over: Partial<SeriesDeps> = {}): {
     save: (state) => saved.push(JSON.parse(JSON.stringify(state))),
     remove: () => undefined,
     costHistory: () => new Map(),
+    gameCost: () => undefined,
     startGame: (config, seriesId) => {
       const id = `game-${started.length + 1}`
       started.push({ id, config, seriesId })
@@ -280,5 +281,52 @@ describe('SeriesManager', () => {
     expect(state.games[0]).toMatchObject({ status: 'pending', gameId: undefined })
     second.manager.resume(outcome.value)
     expect(second.started).toHaveLength(1)
+  })
+})
+
+describe('edges found in review', () => {
+  it('finishes when its last game ends, even if a pause was asked for meanwhile', () => {
+    const { manager, finish } = harness()
+    const outcome = manager.start(series({ gamesPerPairing: 1, budgetUsd: 0.01 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    manager.pause(outcome.value)
+    finish(0, {})
+    const state = manager.get(outcome.value)!
+    expect(state.status).toBe('finished')
+    expect(state.note).toBeUndefined()
+    // Finished, so it can be deleted.
+    expect(manager.remove(outcome.value)).toEqual({ ok: true })
+  })
+
+  it('stays stopped when the game it stopped ends', () => {
+    const { manager, finish } = harness()
+    const outcome = manager.start(series({ gamesPerPairing: 1 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    manager.stop(outcome.value)
+    finish(0, { status: 'interrupted', result: undefined })
+    expect(manager.get(outcome.value)!.status).toBe('stopped')
+  })
+
+  it('counts what an unfinished game had spent when the app closed, once', () => {
+    const first = harness()
+    const outcome = first.manager.start(series({ budgetUsd: 1 }))
+    if (!outcome.ok) throw new Error(outcome.error)
+    const left = first.saved[first.saved.length - 1]
+
+    const asked: string[] = []
+    const second = harness({
+      load: () => [left],
+      gameCost: (id) => {
+        asked.push(id)
+        return 0.4
+      }
+    })
+    expect(asked).toEqual(['game-1'])
+    expect(second.manager.get(outcome.value)!.spentUsd).toBeCloseTo(0.4)
+
+    // Loaded again from what was saved, nothing is counted a second time.
+    const saved = second.saved[second.saved.length - 1]
+    const third = harness({ load: () => [saved], gameCost: () => 0.4 })
+    expect(third.manager.get(outcome.value)!.spentUsd).toBeCloseTo(0.4)
   })
 })

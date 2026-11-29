@@ -10,12 +10,15 @@ export function ChatPanel(props: {
   const { game, color } = props
   const seat = color === 'w' ? game.white : game.black
   const name = seatTitle(seat.spec)
-  const [mode, setMode] = useState<ChatEntry['mode']>('side')
+  const [chosen, setMode] = useState<ChatEntry['mode']>('side')
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const entries = game.chat.filter((entry) => entry.color === color)
+  const over = game.status === 'finished' || game.status === 'interrupted'
+  // Once the game is over nothing can be said into it, whatever was chosen while it ran.
+  const mode: ChatEntry['mode'] = over ? 'side' : chosen
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'nearest' })
@@ -34,8 +37,6 @@ export function ChatPanel(props: {
       setDraft(message)
     }
   }
-
-  const over = game.status === 'finished' || game.status === 'interrupted'
 
   return (
     <section className="chat" aria-label={`Conversation with ${name}`}>

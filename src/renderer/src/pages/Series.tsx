@@ -241,7 +241,7 @@ function NewSeries(props: {
                 type="number"
                 className="inline-number"
                 min={0.01}
-                step={0.5}
+                step={0.01}
                 value={draft.budgetUsd}
                 aria-label="Spending cap in dollars"
                 onChange={(e) => set({ budgetUsd: Math.max(0.01, Number(e.target.value) || 0.01) })}
@@ -345,7 +345,7 @@ function SeriesDetail(props: {
                 type="number"
                 className="inline-number"
                 min={0.01}
-                step={0.5}
+                step={0.01}
                 value={newCap}
                 onChange={(e) => setNewCap(Number(e.target.value) || 0)}
               />

@@ -412,3 +412,18 @@ describe('players that answer at once', () => {
     runner.abort()
   })
 })
+
+describe('speaking into a game that is over', () => {
+  it('is refused, and leaves the game counting for ratings', async () => {
+    const { runner, white } = game(['f3', 'g4'], ['e5', 'Qh4'])
+    // A player that can be talked to, so the refusal is about the game being over.
+    Object.assign(white, { chat: async () => ({ text: 'Thank you.' }) })
+    const end = await runner.run()
+    expect(isRated(end)).toBe(true)
+    await expect(runner.chat('w', 'Well played.', 'game')).rejects.toThrow('The game is over')
+    // Said aside it is still welcome, and changes nothing about the game.
+    await runner.chat('w', 'Well played.', 'side')
+    expect(isRated(runner.snapshot())).toBe(true)
+    expect(runner.snapshot().chat.map((entry) => entry.mode)).toEqual(['side', 'side'])
+  })
+})
