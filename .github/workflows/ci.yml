@@ -30,3 +30,28 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx electron-vite build
+
+  # Opens the built app and drives it, with a scripted stand-in for a model. Builds for itself,
+  # so it does not wait for the job above.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+      # Without the engine its own checks are skipped, as they are on a computer without it.
+      - run: npm run engine
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: xvfb-run -a npm run e2e -- shots
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-shots
+          path: shots

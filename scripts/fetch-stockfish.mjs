@@ -34,7 +34,13 @@ function findEngine(folder) {
   return null
 }
 
-const release = await (await fetch(RELEASE, { headers: { 'user-agent': 'ai-chess-setup' } })).json()
+// CI shares its address with many others, and GitHub answers only so many unnamed requests from one.
+const token = process.env.GITHUB_TOKEN
+const headers = {
+  'user-agent': 'ai-chess-setup',
+  ...(token ? { authorization: `Bearer ${token}` } : {})
+}
+const release = await (await fetch(RELEASE, { headers })).json()
 const asset = (release.assets ?? []).find((a) => wanted.test(a.name))
 if (!asset) {
   console.error(`The release ${release.tag_name ?? '?'} has no download matching ${wanted}.`)

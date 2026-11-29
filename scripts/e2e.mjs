@@ -20,7 +20,8 @@ const env = {
 // A parent Electron (an editor, say) can leave this set, and it would make the app run as plain Node.
 delete env.ELECTRON_RUN_AS_NODE
 
-const app = await electron.launch({ args: ['.'], env })
+// A Linux runner does not give Electron's sandbox the permissions it wants.
+const app = await electron.launch({ args: process.env.CI ? ['--no-sandbox', '.'] : ['.'], env })
 const page = await app.firstWindow()
 await page.waitForSelector('.shell')
 await page.setViewportSize({ width: 1280, height: 860 })
