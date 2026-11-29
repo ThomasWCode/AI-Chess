@@ -472,6 +472,20 @@ describe('a spending cap', () => {
 })
 
 describe('asking where the pieces are', () => {
+  it('is cut short with the game, whether or not the game is over', async () => {
+    const blind = modelSeat({ infoLevel: 'blind' })
+    const { runner, white } = game(['e4'], ['e5'], { white: blind, maxPlies: 2 })
+    white.recall = (_request, signal) =>
+      new Promise((_, reject) => {
+        signal!.addEventListener('abort', () => reject(new Error('cut short')), { once: true })
+      })
+    await runner.run()
+    const asked = runner.recall('w')
+    runner.hangUp()
+    await expect(asked).rejects.toThrow('cut short')
+    expect(runner.snapshot().recalls).toBeUndefined()
+  })
+
   it('keeps the answer with the game, counts its cost, and leaves the game counting', async () => {
     const blind = modelSeat({ infoLevel: 'blind' })
     const { runner, white } = game(['e4'], [], { white: blind })

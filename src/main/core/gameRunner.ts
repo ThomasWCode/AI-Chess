@@ -103,6 +103,8 @@ export class GameRunner {
   private readonly chatLog: ChatEntry[] = []
   private readonly recalls: Recall[] = []
   private readonly recalling = new Set<Color>()
+  /** Cuts short whatever is being said to a model. */
+  private readonly talk = new AbortController()
   private resumesAt: number | undefined
   private readonly createdAt: number
   private startedAt: number | undefined
@@ -786,6 +788,11 @@ export class GameRunner {
     this.finish(result, 'admin-decision')
   }
 
+  /** Cuts short what is being said to its models: the game is deleted, or the app is closing. */
+  hangUp(): void {
+    this.talk.abort()
+  }
+
   /** Stops the game with no result. */
   abort(): void {
     if (this.over) return
@@ -836,6 +843,7 @@ export class GameRunner {
         white: this.seats.w,
         black: this.seats.b,
         turn: this.turn,
+        thinking: this.thinking,
         holding: this.holding,
         pendingIllegal: this.pendingIllegal
       },
@@ -848,7 +856,7 @@ export class GameRunner {
       // The board as it stands when it is asked: the game may go on while it answers.
       const { fen } = this
       const ply = this.moves.length
-      const answer = await player.recall({ ...this.turnRequest(), color })
+      const answer = await player.recall({ ...this.turnRequest(), color }, this.talk.signal)
       this.account(color, { usage: answer.usage, costUsd: answer.costUsd })
       const placement = readPlacement(answer.text)
       const recall: Recall = {
@@ -885,7 +893,7 @@ export class GameRunner {
     this.chatLog.push({ at: this.now(), color, mode, from: 'admin', text: message })
     this.changed()
     const request = { ...this.turnRequest(), color }
-    const answer = await player.chat(message, mode, request)
+    const answer = await player.chat(message, mode, request, this.talk.signal)
     this.account(color, { usage: answer.usage, costUsd: answer.costUsd })
     this.chatLog.push({
       at: this.now(),

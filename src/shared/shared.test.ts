@@ -184,6 +184,9 @@ describe('where a model believes the pieces are', () => {
     expect(whyNoRecall(played, 'w')).toBeNull()
     expect(whyNoRecall({ ...played, holding: true }, 'w')).toContain('has not been played yet')
     expect(whyNoRecall({ ...played, holding: true }, 'b')).toBeNull()
+    const thinking = { color: 'w' as const, since: 1 }
+    expect(whyNoRecall({ ...played, thinking }, 'w')).toContain('Wait until it has moved')
+    expect(whyNoRecall({ ...played, thinking }, 'b')).toBeNull()
     const pendingIllegal = {
       color: 'w' as const,
       moveText: 'Qh5',

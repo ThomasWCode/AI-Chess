@@ -293,6 +293,7 @@ export class GameManager {
   remove(id: string): void {
     this.deleted.add(id)
     this.runners.get(id)?.abort()
+    this.runners.get(id)?.hangUp()
     this.runners.delete(id)
     this.series.delete(id)
     this.deps.store.deleteGame(id)
@@ -301,6 +302,9 @@ export class GameManager {
 
   /** Stops every game, for when the app closes. */
   abortAll(): void {
-    for (const runner of this.runners.values()) runner.abort()
+    for (const runner of this.runners.values()) {
+      runner.abort()
+      runner.hangUp()
+    }
   }
 }

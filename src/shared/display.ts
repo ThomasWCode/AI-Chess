@@ -384,13 +384,18 @@ export function pieceWords(letter: string | null): string {
 
 /** Why a model cannot be asked where the pieces are, or null when it can. */
 export function whyNoRecall(
-  game: Pick<GameSnapshot, 'moves' | 'white' | 'black' | 'turn' | 'holding' | 'pendingIllegal'>,
+  game: Pick<
+    GameSnapshot,
+    'moves' | 'white' | 'black' | 'turn' | 'thinking' | 'holding' | 'pendingIllegal'
+  >,
   color: Color
 ): string | null {
   const seat = color === 'w' ? game.white : game.black
   if (!isLlmRoute(seat.spec.route) || (seat.spec.infoLevel ?? 'board') !== 'blind') {
     return 'It is shown the game each turn, so there is nothing to remember.'
   }
+  // Its answer may reach its conversation before the copy of it is made.
+  if (game.thinking?.color === color) return 'Wait until it has moved, or stop waiting for it.'
   // What it has answered is in its conversation already, and not on the board to compare with.
   if (game.pendingIllegal?.color === color || (game.holding && game.turn === color)) {
     return 'It has answered, and its move has not been played yet.'
