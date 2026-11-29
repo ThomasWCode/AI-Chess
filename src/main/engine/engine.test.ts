@@ -258,3 +258,21 @@ withEngine('the real engine', () => {
     }
   }, 30_000)
 })
+
+describe('a move that draws the game by repetition', () => {
+  it('is judged as the draw it made, however the position looks', async () => {
+    // The engine thinks White is winning by a mile before and after.
+    const { searcher } = fakeEngine({ cp: 900 })
+    const analyst = new Analyst(async () => searcher, { movetimeMs: 10 })
+    const [e4] = movesOf(['e4'])
+
+    const asPlayed = await analyst.judge(e4)
+    expect(asPlayed!.win).toBeLessThan(5) // +9 for Black to move: White is lost
+
+    const asADraw = await analyst.judge(e4, undefined, true)
+    expect(asADraw).toMatchObject({ win: 50, cp: 0 })
+    // White had a winning position and its move ended the game level: that is a blunder.
+    expect(asADraw!.class).toBe('blunder')
+    expect(asADraw!.winLoss).toBeGreaterThan(40)
+  })
+})

@@ -8,6 +8,7 @@ files:
   - '!docs/*'
   - '!private/*'
   - '!data/*'
+  - '!engines/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!vitest.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,PROGRESS.md}'
@@ -15,6 +16,13 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+# A program cannot be run from inside the app's archive, so the engine goes beside it.
+extraResources:
+  - from: engines
+    to: engines
+    filter:
+      - engine.json
+      - stockfish/**
 win:
   executableName: ai-chess
 nsis:

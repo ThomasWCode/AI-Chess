@@ -7,7 +7,7 @@ import { channels, type Api, type AppInfo } from '@shared/ipc'
 import type { GameView } from '@shared/types'
 import { GameManager } from './games'
 import { toPgn } from './core/pgn'
-import { importGames, reanalyse } from './library'
+import { endedInDraw, importGames, reanalyse } from './library'
 import { resolveDataDir } from './paths'
 import { hasKey } from './players/api/keys'
 import { Catalog } from './players/catalog'
@@ -96,7 +96,9 @@ app.whenReady().then(() => {
   }
   const engines = new EngineService(
     locateEngine(
-      [join(app.getAppPath(), 'engines'), join(process.resourcesPath, 'engines')],
+      // Installed, the engine is beside the app's archive, never inside it: a program in
+      // there can be seen but not run. From source it is in the repository's own folder.
+      [app.isPackaged ? join(process.resourcesPath, 'engines') : join(app.getAppPath(), 'engines')],
       process.env['AI_CHESS_ENGINE']
     )
   )
@@ -113,9 +115,10 @@ app.whenReady().then(() => {
     }),
     onUpdate: send,
     onMove: (runner, ply) => {
-      const move = runner.snapshot().moves[ply - 1]
+      const game = runner.snapshot()
+      const move = game.moves[ply - 1]
       if (!move || !engines.analyst) return
-      void engines.analyst.judge(move).then((verdict) => {
+      void engines.analyst.judge(move, undefined, endedInDraw(game, ply)).then((verdict) => {
         // The move may have been taken back while the engine was looking at it.
         const now = runner.snapshot().moves[ply - 1]
         if (!verdict || !now || now.fenAfter !== move.fenAfter) return
