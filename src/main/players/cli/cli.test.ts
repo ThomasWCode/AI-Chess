@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ProviderError, RateLimitError } from '../types'
 import { ClaudeCliBackend, parseClaudeResult } from './claudeCli'
-import { CodexCliBackend, parseCodexEvents } from './codexCli'
+import { CodexCliBackend, parseCodexEvents, reasoningLines } from './codexCli'
 import { looksLikeLimit, type Runner } from './run'
 
 interface Call {
@@ -199,6 +199,19 @@ describe('the codex program', () => {
     expect(calls[1].args.slice(0, 3)).toEqual(['exec', 'resume', 'thread-1'])
     expect(calls[2].args.slice(0, 3)).toEqual(['exec', 'fork', 'thread-1'])
     expect(calls[3].args).toContain('--ephemeral')
+  })
+
+  it('passes on reasoning as it is printed, whatever pieces the output comes in', () => {
+    const said: string[] = []
+    const read = reasoningLines((text) => said.push(text))
+    const line = (item: object): string => JSON.stringify({ type: 'item.completed', item }) + '\n'
+    const all =
+      line({ type: 'reasoning', text: 'The centre.' }) +
+      'not an event\n' +
+      line({ type: 'reasoning', text: 'The knights.' }) +
+      line({ type: 'agent_message', text: 'MOVE: e4' })
+    for (let at = 0; at < all.length; at += 7) read(all.slice(at, at + 7))
+    expect(said).toEqual(['The centre.', '\nThe knights.'])
   })
 
   it('reports any tool the model used', () => {

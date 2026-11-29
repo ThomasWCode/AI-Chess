@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_MAX_PLIES, isRated, type GameConfig, type GameSnapshot } from '@shared/types'
 import { GameRunner } from './gameRunner'
-import { ProviderError, RateLimitError } from '../players/types'
+import { ProviderError, RateLimitError, type PlayerAnswer } from '../players/types'
 import { RandomPlayer, seededRandom } from '../players/simple'
 import { ScriptedPlayer, modelSeat } from '../testing/fakes'
 
@@ -362,6 +362,30 @@ describe('admin controls', () => {
     await until(runner, (s) => s.thinking?.color === 'b')
     expect(runner.takeBack()).toMatchObject({ ok: false })
     expect(runner.snapshot().moves).toHaveLength(1)
+    runner.abort()
+  })
+})
+
+describe('what a model says as it thinks', () => {
+  it('is passed on with the move it is about, and nothing after it is cut short', async () => {
+    const { runner, white } = game([], [], { openingMoves: ['e4', 'e5'] })
+    let say: (text: string) => void = () => undefined
+    white.requestMove = (_turn, signal, onThinking) =>
+      new Promise<PlayerAnswer>((_, reject) => {
+        say = onThinking!
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      })
+    const said: string[] = []
+    runner.onThinking((piece) => said.push(`${piece.color} ${piece.ply}: ${piece.text}`))
+    void runner.run()
+    const thinking = await until(runner, (s) => s.thinking !== undefined)
+    await new Promise((resolve) => setImmediate(resolve))
+    say('The centre')
+    expect(said).toEqual(['w 3: The centre'])
+    runner.cancelThinking()
+    say(' and more')
+    expect(said).toHaveLength(1)
+    expect(thinking.thinking?.since).toBeDefined()
     runner.abort()
   })
 })

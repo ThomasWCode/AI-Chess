@@ -13,6 +13,7 @@ import type {
   Route,
   RouteStatus,
   StoredGame,
+  ThinkingText,
   TranscriptEntry
 } from './types'
 import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
@@ -55,6 +56,8 @@ export interface Api {
   chat(id: string, color: Color, message: string, mode: ChatEntry['mode']): Promise<Outcome>
   /** Everything said to and by each model of a game, played now or kept. */
   getTranscript(id: string): Promise<Record<Color, TranscriptEntry[]> | null>
+  /** What the model a game is waiting on has said it is thinking so far, or null. */
+  getThinking(id: string): Promise<ThinkingText | null>
   /** The position after each move of a line, for showing it on the board. */
   lineFens(fen: string, sans: string[]): Promise<string[]>
   copyText(text: string): Promise<void>
@@ -89,12 +92,14 @@ export interface Api {
 
   /** Calls back whenever a game being played changes. Returns a function that stops it. */
   onGameUpdate(listener: (view: GameView) => void): () => void
+  /** Calls back with each piece of what a model says it is thinking. Returns a function that stops it. */
+  onThinking(listener: (piece: ThinkingText) => void): () => void
   /** Calls back whenever a series changes. Returns a function that stops it. */
   onSeriesUpdate(listener: (state: SeriesState) => void): () => void
 }
 
 /** The methods that are events from the main process, not calls to it. */
-export type ApiEvent = 'onGameUpdate' | 'onSeriesUpdate'
+export type ApiEvent = 'onGameUpdate' | 'onThinking' | 'onSeriesUpdate'
 
 /** One channel name per Api method. */
 export const channels = {
@@ -110,6 +115,7 @@ export const channels = {
   gameAction: 'game:action',
   chat: 'game:chat',
   getTranscript: 'game:transcript',
+  getThinking: 'game:thinking-so-far',
   lineFens: 'game:line',
   copyText: 'app:copy',
   saveText: 'app:save-text',
@@ -126,5 +132,6 @@ export const channels = {
   startSeries: 'series:start',
   seriesAction: 'series:action',
   onGameUpdate: 'game:update',
+  onThinking: 'game:thinking',
   onSeriesUpdate: 'series:update'
 } as const satisfies Record<keyof Api, string>

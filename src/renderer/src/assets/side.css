@@ -202,6 +202,16 @@
   -webkit-line-clamp: 2;
 }
 
+.card-live {
+  border-style: dashed;
+  content-visibility: visible;
+}
+
+.card-clock {
+  margin-left: auto;
+  font-weight: 560;
+}
+
 .card-attempt {
   margin-top: var(--gap-2);
   padding-left: var(--gap-3);

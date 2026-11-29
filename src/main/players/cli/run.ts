@@ -14,6 +14,8 @@ export interface RunOptions {
   input: string
   signal?: AbortSignal
   env?: NodeJS.ProcessEnv
+  /** Handed the program's output as it comes. */
+  onStdout?: (chunk: string) => void
 }
 
 export type Runner = (command: string, args: string[], options: RunOptions) => Promise<RunResult>
@@ -55,7 +57,11 @@ export const run: Runner = (command, args, options) =>
     }
     options.signal?.addEventListener('abort', onAbort, { once: true })
 
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk))
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk
+      // After a stop the program may still have something to say, and nobody is listening.
+      if (!settled) options.onStdout?.(chunk)
+    })
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk))
     child.on('error', (error) => finish(() => reject(error)))
     child.on('close', (code) => finish(() => resolve({ stdout, stderr, code })))

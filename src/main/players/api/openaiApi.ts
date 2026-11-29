@@ -11,6 +11,7 @@ import {
   type LlmBackend,
   type LlmReply,
   type LlmSession,
+  type OnThinking,
   type SessionOptions
 } from '../types'
 import { costOf, type PriceRow } from './pricing'
@@ -64,6 +65,48 @@ export function translateOpenAiError(error: unknown): unknown {
   return error
 }
 
+/** What the model wrote. A response put together from a stream has it only in its parts. */
+function outputText(response: OpenAI.Responses.Response): string {
+  if (response.output_text) return response.output_text
+  let text = ''
+  for (const item of response.output) {
+    if (item.type !== 'message') continue
+    for (const part of item.content) if (part.type === 'output_text') text += part.text
+  }
+  return text
+}
+
+/** Follows a response as it is made, passing on the summary of its reasoning, and returns it whole. */
+async function streamed(
+  events: AsyncIterable<OpenAI.Responses.ResponseStreamEvent>,
+  onThinking: OnThinking,
+  signal: AbortSignal | undefined
+): Promise<OpenAI.Responses.Response> {
+  let part = -1
+  for await (const event of events) {
+    if (event.type === 'response.reasoning_summary_text.delta') {
+      // Its parts are kept a line apart, as they are in the finished summary.
+      const at = event.output_index * 1000 + event.summary_index
+      if (part >= 0 && at !== part) onThinking('\n')
+      part = at
+      onThinking(event.delta)
+    } else if (
+      event.type === 'response.completed' ||
+      event.type === 'response.incomplete' ||
+      event.type === 'response.failed'
+    ) {
+      return event.response
+    }
+  }
+  // A request that is cut short ends the stream without a word.
+  if (signal?.aborted) {
+    const error = new Error('The request was aborted')
+    error.name = 'AbortError'
+    throw error
+  }
+  throw new ProviderError('The OpenAI API ended its answer before it was whole.')
+}
+
 class OpenAiSession implements LlmSession {
   constructor(
     private readonly backend: OpenAiApiBackend,
@@ -75,32 +118,36 @@ class OpenAiSession implements LlmSession {
     return new OpenAiSession(this.backend, this.options, this.previousId)
   }
 
-  async send(message: string, signal?: AbortSignal): Promise<LlmReply> {
+  async send(message: string, signal?: AbortSignal, onThinking?: OnThinking): Promise<LlmReply> {
     const { model, effort, client, prices } = this.backend.options
     const reasons = takesReasoning(model)
     const started = Date.now()
 
-    const request = (withSummary: boolean): Promise<OpenAI.Responses.Response> =>
-      client.responses.create(
-        {
-          model,
-          // Instructions are not carried over from the previous response, so they go every time.
-          instructions: this.options.system,
-          input: message,
-          ...(this.previousId ? { previous_response_id: this.previousId } : {}),
-          // A single question needs no copy kept on OpenAI's side.
-          store: this.options.persist,
-          ...(reasons && (effort || withSummary)
-            ? {
-                reasoning: {
-                  ...(effort ? { effort: effort as OpenAI.ReasoningEffort } : {}),
-                  ...(withSummary ? { summary: 'auto' as const } : {})
-                }
-              }
-            : {})
-        },
-        { signal }
-      )
+    const params = (withSummary: boolean): OpenAI.Responses.ResponseCreateParamsNonStreaming => ({
+      model,
+      // Instructions are not carried over from the previous response, so they go every time.
+      instructions: this.options.system,
+      input: message,
+      ...(this.previousId ? { previous_response_id: this.previousId } : {}),
+      // A single question needs no copy kept on OpenAI's side.
+      store: this.options.persist,
+      ...(reasons && (effort || withSummary)
+        ? {
+            reasoning: {
+              ...(effort ? { effort: effort as OpenAI.ReasoningEffort } : {}),
+              ...(withSummary ? { summary: 'auto' as const } : {})
+            }
+          }
+        : {})
+    })
+    const request = async (withSummary: boolean): Promise<OpenAI.Responses.Response> =>
+      onThinking
+        ? streamed(
+            await client.responses.create({ ...params(withSummary), stream: true }, { signal }),
+            onThinking,
+            signal
+          )
+        : client.responses.create(params(withSummary), { signal })
 
     let response: OpenAI.Responses.Response
     try {
@@ -113,7 +160,8 @@ class OpenAiSession implements LlmSession {
           this.backend.summaries &&
           reasons &&
           error instanceof OpenAI.BadRequestError &&
-          /summary/i.test(error.message)
+          // "reasoning.summary", or "reasoning summaries" in words.
+          /summar(y|ies)/i.test(error.message)
         if (!refusedSummary) throw error
         this.backend.summaries = false
         response = await request(false)
@@ -148,7 +196,7 @@ class OpenAiSession implements LlmSession {
         }
       : undefined
     return {
-      text: response.output_text ?? '',
+      text: outputText(response),
       reasoningSummary: summary || undefined,
       usage,
       costUsd: u

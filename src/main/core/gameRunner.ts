@@ -23,7 +23,8 @@ import {
   type PendingIllegal,
   type SeatState,
   type SquareMove,
-  type Termination
+  type Termination,
+  type ThinkingText
 } from '@shared/types'
 import { whyNoTakeBack } from '@shared/display'
 import { forceMove, longNotation } from './board'
@@ -112,6 +113,7 @@ export class GameRunner {
   private started = false
 
   private readonly changeListeners = new Set<(snapshot: GameSnapshot) => void>()
+  private readonly thinkingListeners = new Set<(piece: Omit<ThinkingText, 'at'>) => void>()
   private readonly moveListeners = new Set<(move: MoveRecord, snapshot: GameSnapshot) => void>()
 
   constructor(
@@ -165,6 +167,12 @@ export class GameRunner {
   onChange(listener: (snapshot: GameSnapshot) => void): () => void {
     this.changeListeners.add(listener)
     return () => this.changeListeners.delete(listener)
+  }
+
+  /** Told each piece of what a model says it is thinking, as it comes. */
+  onThinking(listener: (piece: Omit<ThinkingText, 'at'>) => void): () => void {
+    this.thinkingListeners.add(listener)
+    return () => this.thinkingListeners.delete(listener)
   }
 
   onMove(listener: (move: MoveRecord, snapshot: GameSnapshot) => void): () => void {
@@ -317,7 +325,17 @@ export class GameRunner {
       for (let waits = 0; ; waits++) {
         try {
           const asked = this.now()
-          const answer = await player.requestMove(this.turnRequest(retry), controller.signal)
+          const since = this.thinking?.since ?? asked
+          const answer = await player.requestMove(
+            this.turnRequest(retry),
+            controller.signal,
+            (text) => {
+              // A route may have something left to say after it was cut short.
+              if (controller.signal.aborted || !text) return
+              const piece = { id: this.id, color, ply: this.moves.length + 1, since, text }
+              for (const listener of this.thinkingListeners) listener(piece)
+            }
+          )
           // A player that takes no notice of the signal can still answer after being cut short.
           if (controller.signal.aborted) return null
           return await this.paced(player, color, answer, asked, controller.signal)

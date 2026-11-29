@@ -5,6 +5,7 @@ import type {
   LlmBackend,
   LlmReply,
   LlmSession,
+  OnThinking,
   Player,
   PlayerAnswer,
   SessionOptions,
@@ -63,7 +64,12 @@ export class ScriptedPlayer implements Player {
     private readonly script: (string | Error | ((turn: TurnRequest) => string | Promise<string>))[]
   ) {}
 
-  async requestMove(turn: TurnRequest, signal: AbortSignal): Promise<PlayerAnswer> {
+  async requestMove(
+    turn: TurnRequest,
+    signal: AbortSignal,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _onThinking?: OnThinking
+  ): Promise<PlayerAnswer> {
     this.turns.push(turn)
     const next = this.script.shift()
     if (next === undefined) {

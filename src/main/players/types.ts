@@ -47,9 +47,12 @@ export interface LlmReply {
   toolUse?: string[]
 }
 
+/** Told each piece of a model's thinking as it comes. A route with none to give never calls it. */
+export type OnThinking = (text: string) => void
+
 /** A conversation with a model. */
 export interface LlmSession {
-  send(message: string, signal?: AbortSignal): Promise<LlmReply>
+  send(message: string, signal?: AbortSignal, onThinking?: OnThinking): Promise<LlmReply>
   /** A copy that carries on from here without touching this one. */
   fork(): LlmSession
 }
@@ -106,7 +109,11 @@ export type ChatMode =
 
 export interface Player {
   readonly seat: SeatSpec
-  requestMove(turn: TurnRequest, signal: AbortSignal): Promise<PlayerAnswer>
+  requestMove(
+    turn: TurnRequest,
+    signal: AbortSignal,
+    onThinking?: OnThinking
+  ): Promise<PlayerAnswer>
   /** Only model players can be talked to. */
   chat?(
     message: string,

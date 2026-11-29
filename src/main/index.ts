@@ -28,6 +28,7 @@ import { EngineService, locateEngine } from './engine/service'
 import { Watch } from './engine/watch'
 import { SeriesManager } from './series/manager'
 import { Store } from './store/store'
+import { ThinkingFeed } from './thinkingFeed'
 
 function createWindow(): BrowserWindow {
   // Create the browser window.
@@ -160,6 +161,7 @@ app.whenReady().then(() => {
     )
   )
   engines.analyst?.setMovetime(settings.analysisMs)
+  const feed = new ThinkingFeed({ send: (piece) => toWindows(channels.onThinking, piece) })
   const games: GameManager = new GameManager({
     store,
     playerDeps: (config) => ({
@@ -179,8 +181,13 @@ app.whenReady().then(() => {
     onChange: (game, seriesId) => {
       watch?.update(game, seriesId !== undefined)
       attention.game(game, seriesId !== undefined)
+      feed.waitingOn(game.id, game.thinking?.since)
     },
-    onRemoved: (id) => watch?.gone(id),
+    onThinking: (piece) => feed.add(piece),
+    onRemoved: (id) => {
+      watch?.gone(id)
+      feed.waitingOn(id, undefined)
+    },
     judging: (id) => watch?.behind(id) ?? 0
   })
   const watch: Watch | null =
@@ -243,6 +250,7 @@ app.whenReady().then(() => {
     gameAction: async (id, action) => games.act(id, action),
     chat: (id, color, message, mode) => games.chat(id, color, message, mode),
     getTranscript: async (id) => games.transcript(id),
+    getThinking: async (id) => feed.so(id),
     lineFens: async (fen, sans) => {
       try {
         return playLine(fen, sans).map((move) => move.fenAfter)

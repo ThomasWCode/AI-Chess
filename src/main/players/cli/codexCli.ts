@@ -13,6 +13,7 @@ import {
   type LlmBackend,
   type LlmReply,
   type LlmSession,
+  type OnThinking,
   type SessionOptions
 } from '../types'
 import { looksLikeLimit, missingProgramMessage, run, type Runner } from './run'
@@ -106,6 +107,22 @@ export function parseCodexEvents(stdout: string): CodexTurn {
   return turn
 }
 
+/** Passes on each piece of reasoning as the program prints it. Takes output in any pieces. */
+export function reasoningLines(onThinking: OnThinking): (chunk: string) => void {
+  let rest = ''
+  let some = false
+  return (chunk) => {
+    const lines = (rest + chunk).split(/\r?\n/)
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      const { reasoning } = parseCodexEvents(line)
+      if (!reasoning) continue
+      onThinking((some ? '\n' : '') + reasoning)
+      some = true
+    }
+  }
+}
+
 class CodexCliSession implements LlmSession {
   private threadId: string | null = null
 
@@ -120,7 +137,7 @@ class CodexCliSession implements LlmSession {
     return new CodexCliSession(this.backend, this.options, this.threadId)
   }
 
-  async send(message: string, signal?: AbortSignal): Promise<LlmReply> {
+  async send(message: string, signal?: AbortSignal, onThinking?: OnThinking): Promise<LlmReply> {
     const { model, effort, cwd } = this.backend.options
     mkdirSync(cwd, { recursive: true })
     const systemFile = join(cwd, 'system.md')
@@ -146,7 +163,12 @@ class CodexCliSession implements LlmSession {
     }
 
     const started = Date.now()
-    const out = await this.backend.run(args, message, signal)
+    const out = await this.backend.run(
+      args,
+      message,
+      signal,
+      onThinking && reasoningLines(onThinking)
+    )
     const turn = parseCodexEvents(out.stdout)
     const failed =
       turn.error ?? (out.code !== 0 || !turn.text ? out.stderr.trim() || 'no reply' : null)
@@ -189,10 +211,16 @@ export class CodexCliBackend implements LlmBackend {
   async run(
     args: string[],
     input: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onStdout?: (chunk: string) => void
   ): Promise<{ stdout: string; stderr: string; code: number | null }> {
     try {
-      return await this.runner(this.command, args, { cwd: this.options.cwd, input, signal })
+      return await this.runner(this.command, args, {
+        cwd: this.options.cwd,
+        input,
+        signal,
+        ...(onStdout ? { onStdout } : {})
+      })
     } catch (error) {
       const missing = missingProgramMessage(this.command, error)
       if (missing) throw new ProviderError(missing)

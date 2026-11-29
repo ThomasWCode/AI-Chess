@@ -405,6 +405,20 @@ export interface ChatEntry {
   text: string
 }
 
+/** Some of what a model says it is thinking, sent as it comes and never kept. */
+export interface ThinkingText {
+  /** The game. */
+  id: string
+  color: Color
+  /** The move it is thinking about. */
+  ply: number
+  /** When it was asked: which request the text belongs to. */
+  since: number
+  text: string
+  /** Where in the whole of it this starts. */
+  at: number
+}
+
 /** Everything the UI needs to draw a game, sent whole after every change. */
 export interface GameSnapshot {
   id: string

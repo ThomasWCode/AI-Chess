@@ -10,6 +10,7 @@ import {
   type MoveEval,
   type MoveRecord,
   type Piece,
+  type ThinkingText,
   type TranscriptEntry,
   type Why
 } from './types'
@@ -282,6 +283,19 @@ export function saidForMove(transcript: TranscriptEntry[], ply: number): Transcr
   )
   const last = mine.map((entry) => entry.kind).lastIndexOf('turn')
   return last < 0 ? mine : mine.slice(last)
+}
+
+/**
+ * A piece of a model's thinking put to what came before it. Null when something in between was
+ * missed, and the whole has to be asked for.
+ */
+export function mergeThinking(
+  so: Pick<ThinkingText, 'since' | 'text'> | null,
+  piece: ThinkingText
+): Pick<ThinkingText, 'since' | 'text'> | null {
+  const before = so?.since === piece.since ? so.text : ''
+  if (piece.at > before.length) return null
+  return { since: piece.since, text: before.slice(0, piece.at) + piece.text }
 }
 
 export type Sound = 'move' | 'capture' | 'check' | 'wants' | 'end'

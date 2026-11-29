@@ -12,6 +12,7 @@ import {
   type LlmBackend,
   type LlmReply,
   type LlmSession,
+  type OnThinking,
   type SessionOptions
 } from '../types'
 import { costOf, type PriceRow } from './pricing'
@@ -82,7 +83,7 @@ class AnthropicSession implements LlmSession {
     return new AnthropicSession(this.backend, this.options, [...this.messages])
   }
 
-  async send(message: string, signal?: AbortSignal): Promise<LlmReply> {
+  async send(message: string, signal?: AbortSignal, onThinking?: OnThinking): Promise<LlmReply> {
     const { model, effort, client, prices } = this.backend.options
     const outgoing: Anthropic.MessageParam[] = [
       ...this.messages,
@@ -94,25 +95,26 @@ class AnthropicSession implements LlmSession {
     let reply: Anthropic.Message
     try {
       // Streamed, because a long think at a high effort can outlast a plain request's timeout.
-      reply = await client.messages
-        .stream(
-          {
-            model,
-            max_tokens: 32000,
-            system: this.options.system,
-            messages: outgoing,
-            // A game's conversation only ever grows, so the part already sent can be cached.
-            ...(this.options.persist ? { cache_control: { type: 'ephemeral' as const } } : {}),
-            ...(adaptive
-              ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } }
-              : {}),
-            ...(adaptive && effort
-              ? { output_config: { effort: effort as Anthropic.OutputConfig['effort'] } }
-              : {})
-          },
-          { signal }
-        )
-        .finalMessage()
+      const stream = client.messages.stream(
+        {
+          model,
+          max_tokens: 32000,
+          system: this.options.system,
+          messages: outgoing,
+          // A game's conversation only ever grows, so the part already sent can be cached.
+          ...(this.options.persist ? { cache_control: { type: 'ephemeral' as const } } : {}),
+          ...(adaptive
+            ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } }
+            : {}),
+          ...(adaptive && effort
+            ? { output_config: { effort: effort as Anthropic.OutputConfig['effort'] } }
+            : {})
+        },
+        { signal }
+      )
+      // The summary of its thinking, as it is written.
+      if (onThinking) stream.on('thinking', (piece) => onThinking(piece))
+      reply = await stream.finalMessage()
     } catch (error) {
       throw translateAnthropicError(error)
     }
