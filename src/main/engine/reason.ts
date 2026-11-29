@@ -68,6 +68,8 @@ function balance(fen: string, side: Color): number {
 interface Count {
   /** Material gained or lost by the mover, in pawns, since before the move. */
   net: number
+  /** The same at the end of the line, where an exchange may still be going on. */
+  tail: number
   lost: { piece: Piece; square: string; by: LineMove }[]
   won: Piece[]
   /** A pawn the opponent made into this, or the mover did, by the time of the count. */
@@ -105,6 +107,7 @@ function count(
   const played = [...opening, ...line.slice(0, end)]
   const result: Count = {
     net: balance(played[played.length - 1].fenAfter, mover) - balance(fenBefore, mover),
+    tail: balance(line[line.length - 1].fenAfter, mover) - balance(fenBefore, mover),
     lost: [],
     won: [],
     promoted: undefined,
@@ -186,7 +189,10 @@ export function reasonFor(
   const best = count(move.fenBefore, mover, [], keptBetter, better[LINE_LENGTH])
   const bestNet = best?.net ?? 0
 
-  if (cost && cost.net < 0 && cost.net < bestNet) {
+  // What is lost at the last settled point may be won back in the exchange after it, and what is
+  // won may be lost again: then nothing is claimed either way.
+  const lossHolds = cost !== null && cost.tail < 0 && cost.tail < bestNet
+  if (cost && cost.net < 0 && cost.net < bestNet && lossHolds) {
     const { lost, won } = cancel(
       cost.lost.map((l) => l.piece),
       cost.won
@@ -215,7 +221,7 @@ export function reasonFor(
     })
   }
 
-  if (best && best.net > 0 && best.net > (cost?.net ?? 0)) {
+  if (best && best.net > 0 && best.tail > 0 && best.net > (cost?.net ?? 0)) {
     const { lost, won } = cancel(
       best.lost.map((l) => l.piece),
       best.won
@@ -230,6 +236,7 @@ export function reasonFor(
 
   return told({
     kind: 'position',
-    material: !cost ? 'unsettled' : cost.net < 0 ? 'anyway' : 'none'
+    material:
+      !cost || (cost.net < 0 && cost.net < bestNet) ? 'unsettled' : cost.net < 0 ? 'anyway' : 'none'
   })
 }

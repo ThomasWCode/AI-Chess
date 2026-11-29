@@ -179,6 +179,17 @@ describe('why a move was marked down', () => {
     ).toEqual({ kind: 'position', material: 'none' })
   })
 
+  it('claims no loss that the exchange after it wins back', () => {
+    // The bishop falls, and then White's rook takes one on d8 as the line runs out.
+    const { why } = reason(
+      '2rr2k1/5pp1/8/8/2B5/8/5PPP/3R2K1 w - - 0 1',
+      'h2h3',
+      ['c8c4', 'g1h2', 'g8h7', 'd1d8'],
+      ['d1d8', 'c8d8', 'g2g3', 'g8f8']
+    )
+    expect(why).toEqual({ kind: 'position', material: 'unsettled' })
+  })
+
   it('does not blame the move for what its best alternative loses too', () => {
     const { why } = reason(
       '2r3k1/5ppp/8/8/2B5/8/5PPP/6K1 w - - 0 1',
