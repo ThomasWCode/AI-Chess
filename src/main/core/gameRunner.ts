@@ -320,6 +320,8 @@ export class GameRunner {
           const answer = await player.requestMove(this.turnRequest(retry), controller.signal)
           // A player that takes no notice of the signal can still answer after being cut short.
           if (controller.signal.aborted) return null
+          // Counted as it comes: what it cost was spent, whatever becomes of the move.
+          this.account(color, answer)
           return await this.paced(player, color, answer, asked, controller.signal)
         } catch (error) {
           if (controller.signal.aborted || isAbort(error)) return null
@@ -347,7 +349,7 @@ export class GameRunner {
   /**
    * Holds a move that came back sooner than the game's pace. What cuts a request short cuts this
    * short too: "stop waiting" plays the move and pauses after it, since the player has already
-   * given it; anything else drops it, and what it cost is counted all the same.
+   * given it; anything else drops it.
    */
   private async paced(
     player: Player,
@@ -377,7 +379,6 @@ export class GameRunner {
       this.paused = true
       return answer
     }
-    this.account(color, answer)
     return null
   }
 
@@ -421,7 +422,6 @@ export class GameRunner {
         return
       }
 
-      this.account(color, answer)
       if (answer.toolUse?.length) {
         this.flags.toolUse = true
         this.statusNote = `${this.seats[color].label} used a tool (${answer.toolUse.join(', ')}). The game no longer counts for ratings.`

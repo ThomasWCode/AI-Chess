@@ -472,7 +472,10 @@ describe('slowing fast players down', () => {
     const { runner, white } = game(['e4'], [], { minMoveMs: 800 }, pace)
     const running = runner.run()
     await until(runner, isHeld(white))
+    const ended = until(runner, (s) => s.status === 'interrupted')
     runner.abort()
+    // The end as everyone is told of it has the cost of the move that was held.
+    expect((await ended).white.costUsd).toBeCloseTo(0.002)
     expect(await running).toMatchObject({ status: 'interrupted', moves: [] })
   })
 })
