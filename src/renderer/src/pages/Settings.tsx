@@ -7,7 +7,7 @@ function found(yes: boolean): string {
   return yes ? 'Found' : 'Not found'
 }
 
-export function Settings(): React.JSX.Element {
+export function Settings(props: { onSaved: (settings: AppSettings) => void }): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [routes, setRoutes] = useState<RouteStatus | null>(null)
   const [view, setView] = useState<SettingsView | null>(null)
@@ -37,6 +37,7 @@ export function Settings(): React.JSX.Element {
     const stored = await window.api.saveSettings(draft)
     setView(stored)
     setDraft(stored.settings)
+    props.onSaved(stored.settings)
     setSaved(true)
   }
 
@@ -145,6 +146,34 @@ export function Settings(): React.JSX.Element {
               The bar sharpens while there is time. It uses two processor threads for as long as it
               looks, which matters on battery: 0 switches it off. A series is never looked at this
               way.
+            </small>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset className="setup-rules">
+        <legend>Being told</legend>
+        <label className="field">
+          <span>Sounds</span>
+          <select
+            value={draft.sounds}
+            onChange={(e) => set({ sounds: e.target.value as AppSettings['sounds'] })}
+          >
+            <option value="off">None</option>
+            <option value="wants">Only when a game needs you, and when it ends</option>
+            <option value="all">Every move too</option>
+          </select>
+        </label>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={draft.notices}
+            onChange={(e) => set({ notices: e.target.checked })}
+          />
+          <span>
+            Show a notice when a game needs you and the window is not in front
+            <small>
+              The taskbar button flashes and the window&apos;s title says so either way.
             </small>
           </span>
         </label>

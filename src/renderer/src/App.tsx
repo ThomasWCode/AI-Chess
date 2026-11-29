@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { GameSnapshot, RouteStatus } from '@shared/types'
-import { useGame } from './lib/hooks'
+import { colorName, seatTitle, type GameSnapshot, type RouteStatus } from '@shared/types'
+import type { SoundLevel } from '@shared/settings'
+import { useActiveGames, useGame } from './lib/hooks'
+import { useSounds } from './lib/sounds'
 import { Library } from './pages/Library'
 import { LiveGame } from './pages/LiveGame'
 import { Rankings } from './pages/Rankings'
@@ -50,12 +52,16 @@ function App(): React.JSX.Element {
   const [problem, setProblem] = useState<string | null>(null)
   const [libraryId, setLibraryId] = useState<string | null>(null)
   const [routes, setRoutes] = useState<RouteStatus | null>(null)
+  const [sounds, setSounds] = useState<SoundLevel>('off')
+  const [quiet, setQuiet] = useState(true)
   const view = useGame(gameId)
   const replay = useGame(libraryId)
   const page = pages.find((p) => p.id === pageId)!
 
   useEffect(() => {
     window.api.getRouteStatus().then(setRoutes)
+    window.api.getSettings().then((view) => setSounds(view.settings.sounds))
+    window.api.getAppInfo().then((info) => setQuiet(info.quiet))
   }, [])
 
   // A game already being played when the window opens is picked up again.
@@ -79,8 +85,19 @@ function App(): React.JSX.Element {
   const showingReplay = pageId === 'library' && replay !== null
   const showingGame = (pageId === 'play' && view !== null) || showingReplay
   const engine = routes?.engine.found ?? false
-  const playing =
-    view !== null && view.game.status !== 'finished' && view.game.status !== 'interrupted'
+  const active = useActiveGames()
+  const wanting = active.some(
+    (game) => game.status === 'awaiting-illegal-decision' || game.status === 'waiting-for-limit'
+  )
+  // Offered when there is another game to go to than the one on show.
+  const others = active.length > 1 || active.some((game) => game.id !== gameId)
+  useSounds(quiet ? 'off' : sounds, pageId === 'play' ? gameId : null)
+
+  // A game deleted or ended elsewhere leaves its place to another that is being played.
+  const watch = (id: string): void => {
+    setGameId(id)
+    setPageId('play')
+  }
 
   return (
     <div className="shell">
@@ -95,9 +112,34 @@ function App(): React.JSX.Element {
               onClick={() => setPageId(p.id)}
             >
               {p.name}
-              {p.id === 'play' && playing && <span className="rail-live">Game on</span>}
+              {p.id === 'play' && active.length > 0 && (
+                <span className="rail-live" data-wants={wanting || undefined}>
+                  {wanting ? 'Needs you' : 'Game on'}
+                </span>
+              )}
             </button>
           ))}
+          {others && (
+            <div className="rail-games" role="group" aria-label="Games being played">
+              <p>Being played</p>
+              {active.map((game) => (
+                <button
+                  key={game.id}
+                  aria-current={pageId === 'play' && game.id === gameId ? 'true' : undefined}
+                  data-wants={game.status === 'awaiting-illegal-decision' || undefined}
+                  title={`${seatTitle(game.white.spec)} v ${seatTitle(game.black.spec)}`}
+                  onClick={() => watch(game.id)}
+                >
+                  <span>
+                    {seatTitle(game.white.spec)} v {seatTitle(game.black.spec)}
+                  </span>
+                  <small>
+                    Move {Number(game.fen.split(' ')[5]) || 1}, {colorName(game.turn)} to move
+                  </small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </nav>
       <main className={showingGame ? 'page page-game' : 'page'}>
@@ -154,7 +196,7 @@ function App(): React.JSX.Element {
             ) : pageId === 'rankings' ? (
               <Rankings />
             ) : pageId === 'settings' ? (
-              <Settings />
+              <Settings onSaved={(settings) => setSounds(settings.sounds)} />
             ) : null}
           </>
         )}

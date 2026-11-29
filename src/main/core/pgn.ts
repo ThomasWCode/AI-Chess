@@ -1,6 +1,6 @@
 // A game as PGN, the format every chess program reads.
 
-import { START_FEN, moveNumberOf, type GameSnapshot } from '@shared/types'
+import { START_FEN, competitorOf, moveNumberOf, type GameSnapshot } from '@shared/types'
 
 const TERMINATION_WORDS: Record<string, string> = {
   checkmate: 'checkmate',
@@ -46,8 +46,8 @@ export function toPgn(game: GameSnapshot): string {
     header('Site', 'AI Chess'),
     header('Date', pgnDate(game.startedAt ?? game.createdAt)),
     header('Round', '-'),
-    header('White', game.white.label),
-    header('Black', game.black.label),
+    header('White', competitorOf(game, 'w').label),
+    header('Black', competitorOf(game, 'b').label),
     header('Result', result)
   ]
   if (game.startFen !== START_FEN) {

@@ -20,6 +20,7 @@ import { KeysDialog } from '../components/Keys'
 import { Menu } from '../components/Menu'
 import { MoveDetail } from '../components/MoveDetail'
 import { MoveSheet } from '../components/MoveSheet'
+import { ResultCard } from '../components/ResultCard'
 import { SeatPlate } from '../components/SeatPlate'
 import { SidePanel, type SideTab } from '../components/SidePanel'
 import { ThinkingPanel } from '../components/Thinking'
@@ -186,15 +187,27 @@ export function LiveGame(props: {
   const taken = piecesTaken(game.moves, ply)
   const lead = materialLead(move ? move.fenAfter : game.startFen)
   const choices = (['w', 'b'] as Color[]).filter(talkable)
-  const tabs: SideTab[] = choices.length ? ['moves', 'thinking', 'chat'] : ['moves', 'thinking']
-  const openTab: SideTab = tabs.includes(tab) ? tab : 'moves'
+  const tabs: SideTab[] = [
+    ...(over ? (['result'] as const) : []),
+    'moves',
+    'thinking',
+    ...(choices.length ? (['chat'] as const) : [])
+  ]
+  // The result is shown once, as the game ends, and after that like any other tab.
+  const [endSeen, setEndSeen] = useState(over)
+  const openTab: SideTab = over && !endSeen ? 'result' : tabs.includes(tab) ? tab : 'moves'
+  const chooseTab = (to: SideTab): void => {
+    // There is no result to have seen until the game is over.
+    if (over) setEndSeen(true)
+    setTab(to)
+  }
   const chattingWith = talkingTo && choices.includes(talkingTo) ? talkingTo : choices[0]
   const spent = game.white.costUsd + game.black.costUsd
   const liveEval = game.moves[ply - 1]?.eval
 
   const talk = (color: Color): void => {
     setTalkingTo(color)
-    setTab('chat')
+    chooseTab('chat')
   }
   const plate = (color: Color): React.JSX.Element => {
     const seat = color === 'w' ? game.white : game.black
@@ -321,6 +334,28 @@ export function LiveGame(props: {
     if (!outcome.ok) setProblem(outcome.error)
   }
 
+  // What can be done with a game that is over, wherever it is looked at.
+  const keeping = (
+    <>
+      <button
+        disabled={busy !== null}
+        onClick={() => library('Saving', () => window.api.savePgn(game.id))}
+      >
+        Save as PGN…
+      </button>
+      {props.engine && (
+        <button
+          disabled={busy !== null}
+          title="Has the engine look at every move again, for longer"
+          onClick={() => library('Analysing', () => window.api.analyseGame(game.id))}
+        >
+          {busy === 'Analysing' ? 'Analysing…' : 'Analyse again'}
+        </button>
+      )}
+    </>
+  )
+  const rule = game.illegalPolicy ?? game.config.illegalPolicy
+
   return (
     <div className="game">
       <header className="game-status" data-status={game.status}>
@@ -331,6 +366,17 @@ export function LiveGame(props: {
         {unrated && <p className="game-status-note">Does not count for ratings. {unrated}</p>}
         {!over && game.statusNote && game.status === 'running' && (
           <p className="game-status-note">{game.statusNote}</p>
+        )}
+        {!over && rule.mode === 'auto' && props.context === 'play' && (
+          <p className="game-status-note">
+            Illegal answers are asked again up to {rule.retries} times, then forfeited.{' '}
+            <button
+              className="link"
+              onClick={() => act({ type: 'set-illegal-policy', policy: { mode: 'ask' } })}
+            >
+              Ask me instead
+            </button>
+          </p>
         )}
         <p className="game-top">
           {game.config.openingName && <span>{game.config.openingName}</span>}
@@ -385,8 +431,10 @@ export function LiveGame(props: {
             </button>
           </div>
         )}
-        <SidePanel tabs={tabs} chosen={openTab} onChoose={setTab}>
-          {openTab === 'moves' ? (
+        <SidePanel tabs={tabs} chosen={openTab} onChoose={chooseTab}>
+          {openTab === 'result' ? (
+            <ResultCard game={game} marks={showEval} onShow={go} />
+          ) : openTab === 'moves' ? (
             <>
               <MoveSheet moves={game.moves} shown={ply} onShow={go} marks={showEval} />
               {showEval && <EvalGraph moves={game.moves} shown={ply} onShow={go} />}
@@ -501,21 +549,7 @@ export function LiveGame(props: {
             <button className="primary" onClick={props.onBack}>
               Back to the library
             </button>
-            <button
-              disabled={busy !== null}
-              onClick={() => library('Saving', () => window.api.savePgn(game.id))}
-            >
-              Save as PGN…
-            </button>
-            {props.engine && (
-              <button
-                disabled={busy !== null}
-                title="Has the engine look at every move again, for longer"
-                onClick={() => library('Analysing', () => window.api.analyseGame(game.id))}
-              >
-                {busy === 'Analysing' ? 'Analysing…' : 'Analyse again'}
-              </button>
-            )}
+            {keeping}
             <span className="controls-gap" />
             {confirmDelete ? (
               <>
@@ -540,6 +574,7 @@ export function LiveGame(props: {
               New game
             </button>
             <button onClick={() => props.onRematch(game)}>Rematch with sides swapped</button>
+            {keeping}
           </div>
         ) : (
           <div className="controls-row">
@@ -601,7 +636,7 @@ export function LiveGame(props: {
               </>
             )}
             <button
-              disabled={!game.thinking}
+              disabled={!game.thinking && !game.holding}
               onClick={() => act({ type: 'cancel-thinking' })}
               title="Stop waiting for this move and pause. It is asked for again when you resume."
             >

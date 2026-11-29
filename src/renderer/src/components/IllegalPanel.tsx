@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { seatTitle, type GameAction, type GameSnapshot } from '@shared/types'
 import { STOPS_COUNTING } from '../lib/format'
 
@@ -9,6 +10,7 @@ export function IllegalPanel(props: {
   setByHand: (on: boolean) => void
   act: Act
 }): React.JSX.Element | null {
+  const [retries, setRetries] = useState(3)
   const pending = props.game.pendingIllegal
   if (!pending) return null
   const seat = pending.color === 'w' ? props.game.white : props.game.black
@@ -72,6 +74,29 @@ export function IllegalPanel(props: {
             onClick={() => props.act({ type: 'decide-illegal', decision: { action: 'forfeit' } })}
           >
             Forfeit
+          </button>
+        </div>
+      )}
+      {!props.byHand && (
+        <div className="illegal-rule">
+          <span>For the rest of the game: ask again up to</span>
+          <input
+            type="number"
+            className="inline-number"
+            min={0}
+            max={50}
+            value={retries}
+            aria-label="Times to ask again"
+            onChange={(e) => setRetries(Math.max(0, Math.min(50, Number(e.target.value) || 0)))}
+          />
+          <span>times, then forfeit.</span>
+          <button
+            title="This answer is settled the same way. The game goes on counting for ratings."
+            onClick={() =>
+              props.act({ type: 'set-illegal-policy', policy: { mode: 'auto', retries } })
+            }
+          >
+            Do that
           </button>
         </div>
       )}

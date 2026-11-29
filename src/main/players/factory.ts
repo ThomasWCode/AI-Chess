@@ -98,7 +98,7 @@ export function createPlayer(
       return deps.engine(seat)
     default:
       return new LlmPlayer(seat, color, backendFor(seat, color, gameId, deps), {
-        commentary: deps.commentary
+        commentary: seat.commentary ?? deps.commentary
       })
   }
 }

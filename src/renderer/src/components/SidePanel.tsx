@@ -1,8 +1,13 @@
 import { useRef } from 'react'
 
-export type SideTab = 'moves' | 'thinking' | 'chat'
+export type SideTab = 'result' | 'moves' | 'thinking' | 'chat'
 
-const NAMES: Record<SideTab, string> = { moves: 'Moves', thinking: 'Thinking', chat: 'Chat' }
+const NAMES: Record<SideTab, string> = {
+  result: 'Result',
+  moves: 'Moves',
+  thinking: 'Thinking',
+  chat: 'Chat'
+}
 
 /** The tabs beside the board, and whatever the chosen one holds. */
 export function SidePanel(props: {

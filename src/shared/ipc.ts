@@ -17,7 +17,7 @@ import type {
 } from './types'
 import type { SeriesConfig, SeriesEstimate, SeriesState } from './series'
 import type { AppSettings, SettingsView } from './settings'
-import type { StatsReport } from './stats'
+import type { RatingChange, StatsReport } from './stats'
 
 export interface AppInfo {
   version: string
@@ -25,6 +25,8 @@ export interface AppInfo {
   node: string
   /** Where games and the database are kept. */
   dataDir: string
+  /** Set when a script is driving the app: it makes no sound. */
+  quiet: boolean
 }
 
 export interface ModelList {
@@ -71,6 +73,8 @@ export interface Api {
 
   /** Rankings and statistics from every finished game. */
   getStats(): Promise<StatsReport>
+  /** What a game did to the ratings; null when it does not count. */
+  getRatingChange(id: string): Promise<RatingChange | null>
 
   listSeries(): Promise<SeriesState[]>
   /** How many games a series would be, and what it is likely to cost. */
@@ -116,6 +120,7 @@ export const channels = {
   importPgn: 'library:import-pgn',
   analyseGame: 'library:analyse',
   getStats: 'stats:get',
+  getRatingChange: 'stats:change',
   listSeries: 'series:list',
   estimateSeries: 'series:estimate',
   startSeries: 'series:start',

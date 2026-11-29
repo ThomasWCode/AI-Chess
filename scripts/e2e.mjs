@@ -80,6 +80,12 @@ async function watchFromTheStart(config) {
   )
 }
 
+/** Waits for the game being watched to end, and goes back from its result to its moves. */
+async function gameOver(timeout = 30000) {
+  await page.getByRole('button', { name: 'New game' }).waitFor({ timeout })
+  await page.getByRole('tab', { name: 'Moves' }).click()
+}
+
 /** Ends the game being played, with one of the choices in its menu. */
 async function endGame(choice) {
   await page.getByRole('button', { name: 'End the game…' }).click()
@@ -157,7 +163,7 @@ try {
   })
 
   await check('the game ends at the move cap and offers a new game', async () => {
-    await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+    await gameOver()
     if (!(await text('.game-status-line')).includes('Draw')) throw new Error('no result is shown')
     if ((await page.locator('.sheet-move').count()) !== 6)
       throw new Error('expected six moves on the sheet')
@@ -216,6 +222,46 @@ try {
     }
   })
 
+  await check('the result is shown as the game ends, and can be gone back to', async () => {
+    await page.getByRole('tab', { name: 'Result' }).click()
+    // The ratings are worked out when they are asked for, and come a moment after the rest.
+    await page.locator('.result dt', { hasText: 'Rating' }).first().waitFor()
+    const card = await page.locator('.result').textContent()
+    for (const part of [
+      'Draw at the move cap',
+      'Counts for ratings',
+      'Illegal answers',
+      'Rating'
+    ]) {
+      if (!card.includes(part)) throw new Error(`the result does not say "${part}"`)
+    }
+    await page.getByRole('button', { name: 'Save as PGN…' }).waitFor()
+    await page.getByRole('tab', { name: 'Moves' }).click()
+  })
+
+  // A game whose rule for illegal answers is changed while one is waiting.
+  await page.getByRole('button', { name: 'New game' }).click()
+  const ruled = await start({ white: scripted('Qh5|Qh6|Qh7|Qh8'), black: scripted('') })
+  if (!ruled.ok) throw new Error(`the game with a new rule did not start: ${ruled.error}`)
+  await page.reload()
+  await page.waitForSelector('.illegal')
+
+  await check('the rule for illegal answers can be changed mid-game', async () => {
+    if ((await text('.rail-live')) !== 'Needs you') {
+      throw new Error('the rail does not say that the game needs the admin')
+    }
+    // Going between the tabs while it is played does not keep the result from opening at its end.
+    await page.getByRole('tab', { name: 'Thinking' }).click()
+    await page.getByRole('spinbutton', { name: 'Times to ask again' }).fill('2')
+    await page.getByRole('button', { name: 'Do that' }).click()
+    await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+    if (!(await text('.game-status-line')).includes('forfeit')) {
+      throw new Error('the game was not forfeited by the new rule')
+    }
+    // The result opens by itself as a game being watched ends.
+    if ((await page.locator('.result').count()) !== 1) throw new Error('no result is shown')
+  })
+
   // A second game: let the illegal move stand.
   await page.getByRole('button', { name: 'New game' }).click()
   const second = await start({ white: scripted('Qh5'), black: scripted(''), maxPlies: 2 })
@@ -227,7 +273,7 @@ try {
     'play it anyway lets the illegal move stand and the game no longer counts',
     async () => {
       await page.getByRole('button', { name: 'Play it anyway' }).click()
-      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+      await gameOver()
       if ((await page.locator('.sheet-move[data-illegal]').count()) !== 1) {
         throw new Error('the illegal move is not marked on the sheet')
       }
@@ -397,7 +443,7 @@ try {
       )
     })
     await clickSquare('e4')
-    await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 20000 })
+    await gameOver()
     if ((await text('.sheet-move')) !== 'e4') throw new Error('the move is not on the sheet')
     if ((await page.locator('.sheet-move').count()) !== 2) throw new Error('the reply is missing')
   })
@@ -407,7 +453,7 @@ try {
     await page.getByRole('button', { name: 'Library', exact: true }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 5) throw new Error(`expected five games in the library, found ${rows}`)
+    if (rows !== 6) throw new Error(`expected six games in the library, found ${rows}`)
     await page.locator('.library-table tbody tr').first().click()
     await page.getByRole('button', { name: 'Back to the library' }).waitFor()
     if ((await page.locator('.sheet-move').count()) !== 2)
@@ -419,7 +465,7 @@ try {
     await page.getByRole('button', { name: 'Delete this game for good' }).click()
     await page.waitForSelector('.library-table')
     const rows = await page.locator('.library-table tbody tr').count()
-    if (rows !== 4) throw new Error(`expected four games left, found ${rows}`)
+    if (rows !== 5) throw new Error(`expected five games left, found ${rows}`)
   })
 
   // A series: two competitors, two games, played without anyone watching.
@@ -565,7 +611,7 @@ try {
     await page.waitForSelector('.game')
 
     await check('the engine plays, and judges every move', async () => {
-      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 30000 })
+      await gameOver()
       // The verdicts arrive a little after the moves.
       await page.waitForFunction(
         () => document.querySelector('.evalbar-label')?.textContent !== '',
@@ -602,6 +648,7 @@ try {
     })
 
     await check('the bar is never empty in a fast game, and the engine catches up', async () => {
+      await gameOver()
       await page.waitForFunction(() => document.querySelectorAll('.sheet-move').length === 60)
       for (let i = 0; i < 10; i++) {
         if ((await page.locator('.evalbar[data-unknown]').count()) !== 0) {
@@ -621,7 +668,7 @@ try {
     await watchFromTheStart({ white: scripted('f3|g4'), black: scripted('e5|Qh4') })
 
     await check('a move the engine marks down says why', async () => {
-      await page.getByRole('button', { name: 'New game' }).waitFor({ timeout: 30000 })
+      await gameOver()
       await page.locator('.sheet-move', { hasText: 'g4' }).click()
       await page.waitForSelector('.detail-why', { timeout: 30000 })
       const why = await text('.detail-why')

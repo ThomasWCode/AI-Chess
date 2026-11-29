@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   DEFAULT_MAX_PLIES,
   INFO_LEVELS,
+  asPlayed,
   isLlmRoute,
   routeName,
   type GameConfig,
@@ -230,6 +231,21 @@ export function SeatPicker(props: {
             </select>
             <small>{INFO_LEVELS.find((l) => l.id === (seat.infoLevel ?? 'board'))!.about}</small>
           </label>
+
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={seat.commentary ?? false}
+              onChange={(e) => onChange({ ...seat, commentary: e.target.checked })}
+            />
+            <span>
+              Ask for its reason with each move
+              <small>
+                It writes the reason first and then the move, so it may play differently. It is
+                ranked apart from the same model without.
+              </small>
+            </span>
+          </label>
         </>
       )}
 
@@ -305,8 +321,11 @@ interface SetupChoices {
   black: SeatSpec
   illegal: 'ask' | 'auto'
   retries: number
-  commentary: boolean
+  /** Kept by a version that settled it for both seats at once. */
+  commentary?: boolean
   stepMode: boolean
+  /** The least time a move takes, when fast players are slowed down. */
+  paceMs?: number
   maxPlies: number
   /** Where the game starts: the usual position, a named opening, or a position typed in. */
   start?: 'usual' | 'opening' | 'position'
@@ -319,13 +338,18 @@ const FIRST_CHOICES: SetupChoices = {
   black: { route: 'codex-cli', infoLevel: 'board' },
   illegal: 'ask',
   retries: 3,
-  commentary: false,
   stepMode: false,
   maxPlies: DEFAULT_MAX_PLIES
 }
 
 export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Element {
-  const [choices, setChoices] = useStored<SetupChoices>('setup', FIRST_CHOICES)
+  const [stored, setChoices] = useStored<SetupChoices>('setup', FIRST_CHOICES)
+  // Choices kept by a version that settled the reasons for both seats at once.
+  const choices: SetupChoices = {
+    ...stored,
+    white: asPlayed(stored, stored.white),
+    black: asPlayed(stored, stored.black)
+  }
   const [status, setStatus] = useState<RouteStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -346,8 +370,9 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
       black: choices.black,
       illegalPolicy:
         choices.illegal === 'ask' ? { mode: 'ask' } : { mode: 'auto', retries: choices.retries },
-      commentary: choices.commentary,
+      commentary: false,
       stepMode: choices.stepMode,
+      ...(choices.paceMs ? { minMoveMs: choices.paceMs } : {}),
       maxPlies: choices.maxPlies
     }
     if (startFrom === 'opening') {
@@ -507,12 +532,30 @@ export function Setup(props: { onStarted: (id: string) => void }): React.JSX.Ele
         <label className="choice">
           <input
             type="checkbox"
-            checked={choices.commentary}
-            onChange={(e) => set({ commentary: e.target.checked })}
+            checked={choices.paceMs !== undefined}
+            onChange={(e) => set({ paceMs: e.target.checked ? 800 : undefined })}
           />
           <span>
-            Ask for a line of reasoning with each move
-            <small>Changes how a model plays, so it is off unless you want it.</small>
+            Slow fast players down: at least{' '}
+            <input
+              type="number"
+              className="inline-number"
+              min={0.1}
+              max={60}
+              step={0.1}
+              aria-label="Seconds a move takes at least"
+              disabled={choices.paceMs === undefined}
+              value={(choices.paceMs ?? 800) / 1000}
+              onChange={(e) =>
+                set({
+                  paceMs: Math.min(60_000, Math.max(100, Math.round(Number(e.target.value) * 1000)))
+                })
+              }
+            />{' '}
+            seconds a move
+            <small>
+              A move that comes back sooner is held. It is not counted as thinking time.
+            </small>
           </span>
         </label>
         <label className="choice">

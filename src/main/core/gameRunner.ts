@@ -18,6 +18,7 @@ import {
   type GameSnapshot,
   type GameStatus,
   type IllegalDecision,
+  type IllegalPolicy,
   type MoveRecord,
   type PendingIllegal,
   type SeatState,
@@ -100,6 +101,8 @@ export class GameRunner {
 
   private paused = false
   private stepMode: boolean
+  private illegalPolicy: IllegalPolicy
+  private holding = false
   private steps = 0
   private wake: (() => void) | null = null
   private current: AbortController | null = null
@@ -123,6 +126,7 @@ export class GameRunner {
     this.startFen = config.startFen ?? START_FEN
     this.fen = this.startFen
     this.stepMode = config.stepMode
+    this.illegalPolicy = config.illegalPolicy
     this.seats = {
       w: this.newSeat(config.white),
       b: this.newSeat(config.black)
@@ -175,6 +179,8 @@ export class GameRunner {
       status: this.status,
       statusNote: this.statusNote,
       stepMode: this.stepMode,
+      illegalPolicy: this.illegalPolicy,
+      holding: this.holding || undefined,
       pausing: (this.paused && this.status !== 'paused' && !this.over) || undefined,
       fen: this.fen,
       startFen: this.startFen,
@@ -310,9 +316,13 @@ export class GameRunner {
     try {
       for (let waits = 0; ; waits++) {
         try {
+          const asked = this.now()
           const answer = await player.requestMove(this.turnRequest(retry), controller.signal)
           // A player that takes no notice of the signal can still answer after being cut short.
-          return controller.signal.aborted ? null : answer
+          if (controller.signal.aborted) return null
+          // Counted as it comes: what it cost was spent, whatever becomes of the move.
+          this.account(color, answer)
+          return await this.paced(player, answer, asked, controller.signal)
         } catch (error) {
           if (controller.signal.aborted || isAbort(error)) return null
           if (!(error instanceof RateLimitError)) throw error
@@ -334,6 +344,41 @@ export class GameRunner {
       this.thinking = undefined
       this.resumesAt = undefined
     }
+  }
+
+  /**
+   * Holds a move that came back sooner than the game's pace. What cuts a request short cuts this
+   * short too: "stop waiting" plays the move and pauses after it, since the player has already
+   * given it; anything else drops it.
+   */
+  private async paced(
+    player: Player,
+    answer: PlayerAnswer,
+    asked: number,
+    signal: AbortSignal
+  ): Promise<PlayerAnswer | null> {
+    const left = (this.config.minMoveMs ?? 0) - (this.now() - asked)
+    if (left <= 0 || player instanceof HumanPlayer) return answer
+    // Only a move is held: an illegal answer is not one, and is dealt with at once.
+    if (!answer.moveText || !tryMove(this.fen, answer.moveText)) return answer
+    // Nobody is thinking any more: the clock stops while the move is held.
+    this.thinking = undefined
+    this.holding = true
+    this.changed()
+    try {
+      await this.sleep(left, signal)
+    } catch {
+      // Cut short: what is done about it is below.
+    } finally {
+      this.holding = false
+    }
+    if (!signal.aborted) return answer
+    if (this.interruption === 'cancel') {
+      this.interruption = null
+      this.paused = true
+      return answer
+    }
+    return null
   }
 
   private account(
@@ -376,7 +421,6 @@ export class GameRunner {
         return
       }
 
-      this.account(color, answer)
       if (answer.toolUse?.length) {
         this.flags.toolUse = true
         this.statusNote = `${this.seats[color].label} used a tool (${answer.toolUse.join(', ')}). The game no longer counts for ratings.`
@@ -418,11 +462,8 @@ export class GameRunner {
       const attemptNumber = attempts.length + 1
 
       let decision: IllegalDecision
-      if (this.config.illegalPolicy.mode === 'auto') {
-        decision =
-          attemptNumber > this.config.illegalPolicy.retries
-            ? { action: 'forfeit' }
-            : { action: 'retry' }
+      if (this.illegalPolicy.mode === 'auto') {
+        decision = this.byRule(this.illegalPolicy.retries, attemptNumber)
       } else {
         this.pendingIllegal = {
           color,
@@ -624,6 +665,20 @@ export class GameRunner {
     if (!this.decide) return false
     this.decide(decision)
     return true
+  }
+
+  private byRule(retries: number, attemptNumber: number): IllegalDecision {
+    return attemptNumber > retries ? { action: 'forfeit' } : { action: 'retry' }
+  }
+
+  /** Changes what is done about illegal answers; one that is waiting is settled by the new rule. */
+  setIllegalPolicy(policy: IllegalPolicy): void {
+    if (this.over) return
+    this.illegalPolicy = policy
+    if (policy.mode === 'auto' && this.decide && this.pendingIllegal) {
+      this.decide(this.byRule(policy.retries, this.pendingIllegal.attemptNumber))
+    }
+    this.changed()
   }
 
   /** Plays a move for the side to move, legal or not. */

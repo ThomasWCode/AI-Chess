@@ -49,6 +49,8 @@ export interface SeatSpec {
   moveTimeMs?: number
   /** A human's name. */
   name?: string
+  /** For the four model routes: whether it is asked for a line of reasoning with each move. */
+  commentary?: boolean
 }
 
 const ROUTE_NAMES: Record<Route, string> = {
@@ -82,7 +84,9 @@ export function competitorKey(seat: SeatSpec): string {
         seat.route,
         seat.model ?? '?',
         seat.effort ?? 'default',
-        seat.infoLevel ?? 'board'
+        seat.infoLevel ?? 'board',
+        // Only when it is on, so every key from before it was part of one is unchanged.
+        ...(seat.commentary ? ['reasons'] : [])
       ].join(':')
   }
 }
@@ -100,9 +104,41 @@ export function competitorLabel(seat: SeatSpec): string {
         (l) => l.id === (seat.infoLevel ?? 'board')
       )!.name.toLowerCase()
       const effort = seat.effort ? `, ${seat.effort}` : ''
-      return `${seat.model ?? '?'} (${routeName(seat.route)}${effort}, ${level})`
+      const reasons = seat.commentary ? ', with reasons' : ''
+      return `${seat.model ?? '?'} (${routeName(seat.route)}${effort}, ${level}${reasons})`
     }
   }
+}
+
+/**
+ * A seat with whether it is asked for its reasoning written on it. Until 1.4.0 that was settled
+ * once for a whole game or series, so a seat from before says nothing of it.
+ */
+export function asPlayed(whole: { commentary?: boolean } | undefined, seat: SeatSpec): SeatSpec {
+  if (!isLlmRoute(seat.route) || seat.commentary !== undefined || !whole?.commentary) return seat
+  return { ...seat, commentary: true }
+}
+
+/** A game's settings with each seat saying for itself whether it is asked for its reasoning. */
+export function withSeatCommentary(config: GameConfig): GameConfig {
+  return {
+    ...config,
+    white: asPlayed(config, config.white),
+    black: asPlayed(config, config.black),
+    commentary: false
+  }
+}
+
+/** Who a side of a game was: the identity its ratings and figures are kept under. */
+export function competitorOf(
+  game: Pick<GameSnapshot, 'config' | 'white' | 'black'>,
+  color: Color
+): { spec: SeatSpec; key: string; label: string } {
+  const seat = color === 'w' ? game.white : game.black
+  const spec = asPlayed(game.config, seat.spec)
+  return spec === seat.spec
+    ? { spec, key: seat.key, label: seat.label }
+    : { spec, key: competitorKey(spec), label: competitorLabel(spec) }
 }
 
 /** The short name of who is in a seat: the model, the engine, or the person. */
@@ -126,7 +162,11 @@ export function seatLevelShort(seat: SeatSpec): string {
 /** How a model seat is reached and how hard it thinks: `Anthropic API, low effort`. Empty for other seats. */
 export function seatRoute(seat: SeatSpec): string {
   if (!isLlmRoute(seat.route)) return ''
-  return [routeName(seat.route), seat.effort ? `${seat.effort} effort` : '']
+  return [
+    routeName(seat.route),
+    seat.effort ? `${seat.effort} effort` : '',
+    seat.commentary ? 'with reasons' : ''
+  ]
     .filter(Boolean)
     .join(', ')
 }
@@ -152,12 +192,14 @@ export interface GameConfig {
   openingMoves?: string[]
   openingName?: string
   illegalPolicy: IllegalPolicy
-  /** Ask models for one line of reasoning with each move. */
+  /** Until 1.4.0, whether the models were asked for their reasoning. Each seat says so now. */
   commentary: boolean
   /** The game is drawn when this many half-moves have been played. */
   maxPlies: number
   /** Wait for the admin before every move. */
   stepMode: boolean
+  /** A move that comes back sooner than this is held until it has passed, in milliseconds. */
+  minMoveMs?: number
 }
 
 export const DEFAULT_MAX_PLIES = 400
@@ -372,6 +414,10 @@ export interface GameSnapshot {
   statusNote?: string
   /** Whether the game is waiting for the admin before every move, as it stands now. */
   stepMode: boolean
+  /** The rule for illegal answers as it stands now; the one it started with when absent. */
+  illegalPolicy?: IllegalPolicy
+  /** Set while a move that came back sooner than the game's pace is being held. */
+  holding?: boolean
   /** Set when the game will pause once the move being thought about has been played. */
   pausing?: boolean
   fen: string
@@ -499,6 +545,8 @@ export interface GameView {
   check: boolean
   /** How many of its positions the engine has still to look at properly. */
   judging?: number
+  /** Set for a game a series is playing. */
+  series?: boolean
 }
 
 /** The admin's answer to an illegal move. */
@@ -516,6 +564,8 @@ export type GameAction =
   | { type: 'set-step-mode'; on: boolean }
   | { type: 'cancel-thinking' }
   | { type: 'decide-illegal'; decision: IllegalDecision }
+  /** What is done about illegal answers from here on, one that is waiting included. */
+  | { type: 'set-illegal-policy'; policy: IllegalPolicy }
   | { type: 'force-move'; move: SquareMove }
   | { type: 'human-move'; move: SquareMove }
   | { type: 'adjudicate'; result: GameResult }

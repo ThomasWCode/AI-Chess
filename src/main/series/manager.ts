@@ -2,8 +2,13 @@
 // when something needs them, such as a spending cap reached or a game that failed.
 
 import { randomUUID } from 'node:crypto'
-import { isRated, type GameConfig, type GameSnapshot, type Outcome } from '@shared/types'
-import type { SeriesConfig, SeriesEstimate, SeriesState } from '@shared/series'
+import { asPlayed, isRated, type GameConfig, type GameSnapshot, type Outcome } from '@shared/types'
+import {
+  seriesWithSeatCommentary,
+  type SeriesConfig,
+  type SeriesEstimate,
+  type SeriesState
+} from '@shared/series'
 import { checkSeries, estimate, gameConfig, schedule, type CostHistory } from './schedule'
 
 export interface SeriesDeps {
@@ -31,6 +36,12 @@ export class SeriesManager {
   constructor(private readonly deps: SeriesDeps) {
     this.now = deps.now ?? Date.now
     for (const state of deps.load()) {
+      // A series from before each seat said whether it is asked for its reasoning.
+      for (const game of state.games) {
+        game.white = asPlayed(state.config, game.white)
+        game.black = asPlayed(state.config, game.black)
+      }
+      state.config = seriesWithSeatCommentary(state.config)
       // Whatever was being played when the app closed never finished: it is played again.
       // What it had already spent was real, though, and nothing has counted it yet: the
       // spending is only added up when a game ends. It is counted here, once, before the
@@ -62,7 +73,8 @@ export class SeriesManager {
     return this.all.get(id)
   }
 
-  estimate(config: SeriesConfig): Outcome<SeriesEstimate> {
+  estimate(asked: SeriesConfig): Outcome<SeriesEstimate> {
+    const config = seriesWithSeatCommentary(asked)
     try {
       checkSeries(config)
       return { ok: true, value: estimate(config, this.deps.costHistory()) }
@@ -71,7 +83,8 @@ export class SeriesManager {
     }
   }
 
-  start(config: SeriesConfig): Outcome<string> {
+  start(asked: SeriesConfig): Outcome<string> {
+    const config = seriesWithSeatCommentary(asked)
     try {
       checkSeries(config)
     } catch (error) {

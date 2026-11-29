@@ -9,13 +9,14 @@ import {
   type GameConfig,
   type GameSnapshot,
   type GameView,
+  type IllegalPolicy,
   type Outcome,
   type SeatSpec,
   type TranscriptEntry
 } from '@shared/types'
 import { GameRunner } from './core/gameRunner'
 import { inCheck, isValidStartFen, legalDestinations, playLine } from './core/rules'
-import { START_FEN, isLlmRoute } from '@shared/types'
+import { START_FEN, isLlmRoute, withSeatCommentary } from '@shared/types'
 import { createPlayer, type PlayerDeps } from './players/factory'
 import type { Store } from './store/store'
 
@@ -66,7 +67,15 @@ export function checkConfig(config: GameConfig): void {
   if (!valid.ok) throw new Error(`The starting position is not valid: ${valid.error}`)
   playLine(start, config.openingMoves ?? [])
   if (!(config.maxPlies >= 1)) throw new Error('The move cap must be at least 1.')
-  if (config.illegalPolicy.mode === 'auto' && !(config.illegalPolicy.retries >= 0)) {
+  checkPolicy(config.illegalPolicy)
+  const pace = config.minMoveMs
+  if (pace !== undefined && !(pace >= 0 && pace <= 60_000)) {
+    throw new Error('The time for a move must be between 0 and 60 seconds.')
+  }
+}
+
+function checkPolicy(policy: IllegalPolicy): void {
+  if (policy.mode === 'auto' && !(policy.retries >= 0)) {
     throw new Error('The number of retries cannot be negative.')
   }
 }
@@ -79,9 +88,10 @@ export class GameManager {
   constructor(private readonly deps: GameManagerDeps) {}
 
   /** Starts a game and returns its id, or the reason it could not start. */
-  start(config: GameConfig, seriesId?: string): Outcome<string> {
+  start(asked: GameConfig, seriesId?: string): Outcome<string> {
     let runner: GameRunner
     const id = randomUUID()
+    const config = withSeatCommentary(asked)
     try {
       checkConfig(config)
       const playerDeps = this.deps.playerDeps(config)
@@ -132,7 +142,11 @@ export class GameManager {
   /** A game with what the window needs, how far behind the engine is included. */
   private toView(game: GameSnapshot): GameView {
     const judging = this.deps.judging?.(game.id)
-    return judging ? { ...toView(game), judging } : toView(game)
+    return {
+      ...toView(game),
+      ...(judging ? { judging } : {}),
+      ...(this.series.has(game.id) ? { series: true } : {})
+    }
   }
 
   /** Tells the window about a game again, when something beside the game itself has changed. */
@@ -198,6 +212,10 @@ export class GameManager {
           if (!runner.decideIllegal(action.decision)) {
             return { ok: false, error: 'No illegal move is waiting for a decision.' }
           }
+          break
+        case 'set-illegal-policy':
+          checkPolicy(action.policy)
+          runner.setIllegalPolicy(action.policy)
           break
         case 'force-move':
           runner.forceMove(action.move)

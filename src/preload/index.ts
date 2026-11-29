@@ -32,6 +32,7 @@ const api: Api = {
   importPgn: call('importPgn'),
   analyseGame: call('analyseGame'),
   getStats: call('getStats'),
+  getRatingChange: call('getRatingChange'),
   listSeries: call('listSeries'),
   estimateSeries: call('estimateSeries'),
   startSeries: call('startSeries'),

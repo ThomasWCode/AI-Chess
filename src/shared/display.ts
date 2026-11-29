@@ -284,6 +284,36 @@ export function saidForMove(transcript: TranscriptEntry[], ply: number): Transcr
   return last < 0 ? mine : mine.slice(last)
 }
 
+export type Sound = 'move' | 'capture' | 'check' | 'wants' | 'end'
+
+/** The sound a change in a game makes, or null when it makes none. */
+export function soundFor(
+  before: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal'> | undefined,
+  after: Pick<GameSnapshot, 'status' | 'moves' | 'pendingIllegal' | 'termination'>,
+  /** Whether a series is playing it: the end of each of its games is not news. */
+  series = false
+): Sound | null {
+  if (!before) return null
+  const over = (status: GameSnapshot['status']): boolean =>
+    status === 'finished' || status === 'interrupted'
+  if (over(after.status)) {
+    // An end the admin brought about is not news to them.
+    const own = after.termination === 'admin-decision' || after.termination === 'aborted'
+    return over(before.status) || own || series ? null : 'end'
+  }
+  const asks =
+    after.status === 'awaiting-illegal-decision' &&
+    (before.status !== after.status ||
+      before.pendingIllegal?.attemptNumber !== after.pendingIllegal?.attemptNumber)
+  if (asks || (after.status === 'waiting-for-limit' && before.status !== after.status))
+    return 'wants'
+  if (after.moves.length <= before.moves.length) return null
+  const last = after.moves[after.moves.length - 1]
+  if (/[+#]$/.test(last.san)) return 'check'
+  const pieces = (fen: string): number => fen.split(' ')[0].replace(/[^a-z]/gi, '').length
+  return pieces(last.fenAfter) < pieces(last.fenBefore) ? 'capture' : 'move'
+}
+
 /** Why the last move cannot be taken back, or null when it can. */
 export function whyNoTakeBack(
   game: Pick<GameSnapshot, 'status' | 'moves' | 'white' | 'black'>

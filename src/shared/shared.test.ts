@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { START_FEN, type GameSnapshot, type MoveRecord, type SeatSpec } from './types'
-import { barView, evalGraph, materialLead, piecesTaken } from './display'
+import { barView, evalGraph, materialLead, piecesTaken, soundFor } from './display'
 import { OPENINGS, findOpening } from './openings'
 import { START_RATING, afterGame, expectedScore, fixedRating, rateAll } from './ratings'
 import { DEFAULT_SETTINGS, cleanSettings, effectivePrices, reanalysisMs } from './settings'
-import { computeStats } from './stats'
+import { computeStats, ratingChange } from './stats'
 import { competitorKey, competitorLabel } from './types'
 import { playLine } from '../main/core/rules'
 
@@ -87,6 +87,43 @@ describe('the engine’s bar', () => {
     const moves = [judged(1, 60), judged(2, undefined, { legal: false }), judged(3)]
     expect(barView(game(moves), 2)).toBeUndefined()
     expect(barView(game(moves), 3)).toBeUndefined()
+  })
+})
+
+describe('the sound a change makes', () => {
+  const at = (
+    moves: MoveRecord[],
+    over: Partial<GameSnapshot> = {}
+  ): Parameters<typeof soundFor>[1] => ({ status: 'running', moves, ...over })
+  const quiet = judged(1)
+  const capture = judged(2, undefined, {
+    san: 'exd5',
+    fenBefore: START_FEN,
+    fenAfter: START_FEN.replace('pppppppp', 'ppp1pppp')
+  })
+
+  it('tells a move from a capture and a check', () => {
+    expect(soundFor(at([]), at([quiet]))).toBe('move')
+    expect(soundFor(at([quiet]), at([quiet, capture]))).toBe('capture')
+    expect(soundFor(at([]), at([judged(1, undefined, { san: 'Qh5+' })]))).toBe('check')
+    expect(soundFor(at([quiet]), at([quiet]))).toBeNull()
+    // A move taken back, and a game seen for the first time, make none.
+    expect(soundFor(at([quiet]), at([]))).toBeNull()
+    expect(soundFor(undefined, at([quiet]))).toBeNull()
+  })
+
+  it('chimes when the admin is needed, and at an end they did not bring about', () => {
+    const asking = at([], { status: 'awaiting-illegal-decision' })
+    expect(soundFor(at([]), asking)).toBe('wants')
+    expect(soundFor(asking, asking)).toBeNull()
+    expect(soundFor(at([]), at([], { status: 'waiting-for-limit' }))).toBe('wants')
+    expect(soundFor(at([]), at([], { status: 'finished', termination: 'checkmate' }))).toBe('end')
+    expect(soundFor(at([]), at([], { status: 'interrupted', termination: 'aborted' }))).toBeNull()
+    // Each game of a series ends without a word; its limits are still news.
+    expect(
+      soundFor(at([]), at([], { status: 'finished', termination: 'checkmate' }), true)
+    ).toBeNull()
+    expect(soundFor(at([]), at([], { status: 'waiting-for-limit' }), true)).toBe('wants')
   })
 })
 
@@ -315,6 +352,49 @@ describe('computeStats', () => {
     expect(first).toMatchObject({ illegalAnswers: 3, forfeits: 1, gamesWithIllegal: 2, moves: 3 })
     // Two moves before the first illegal answer in one game, none in the other.
     expect(first.movesBeforeFirstIllegal).toBe(1)
+  })
+
+  it('keeps a model that was asked for its reasons apart, in old games and new', () => {
+    const withReasons: SeatSpec = { ...a, commentary: true }
+    const before = game(a, b, '1-0', { config: { commentary: true } as GameSnapshot['config'] })
+    const since = game(withReasons, { ...b, commentary: true }, '1-0', {
+      config: { commentary: false } as GameSnapshot['config']
+    })
+    const without = game(a, b, '0-1', {
+      config: { commentary: false } as GameSnapshot['config']
+    })
+    const report = computeStats([before, since, without])
+    const of = (seat: SeatSpec): number | undefined =>
+      report.competitors.find((c) => c.key === competitorKey(seat))?.games
+    expect(of(withReasons)).toBe(2)
+    expect(of(a)).toBe(1)
+    const found = report.competitors.find((c) => c.key === competitorKey(withReasons))!
+    expect(found.label).toContain('with reasons')
+    // Every key from before it was part of one is unchanged.
+    expect(competitorKey({ ...a, commentary: false })).toBe(competitorKey(a))
+    expect(competitorKey(withReasons)).toBe(`${competitorKey(a)}:reasons`)
+  })
+
+  it('says what a game did to the ratings', () => {
+    const first = game(a, b, '1-0', { id: 'one' })
+    const second = game(a, b, '1-0', { id: 'two', createdAt: 2 })
+    const change = ratingChange([first, second], 'two')!
+    expect(change.white.after.rating).toBeGreaterThan(change.white.before.rating)
+    expect(change.black.after.rating).toBeLessThan(change.black.before.rating)
+    // With no other game, each side started where everyone does.
+    expect(ratingChange([first], 'one')!.white.before).toEqual({ rating: 1500, deviation: 350 })
+    expect(
+      ratingChange([game(a, b, '1-0', { id: 'x', flags: { interfered: true } })], 'x')
+    ).toBeNull()
+    expect(ratingChange([game(a, a, '1-0', { id: 'x' })], 'x')).toBeNull()
+    expect(ratingChange([first], 'no such game')).toBeNull()
+    // A yardstick had its rating before its first game, and has it still.
+    const engine: SeatSpec = { route: 'stockfish', elo: 1320 }
+    const against = ratingChange([game(a, engine, '1-0', { id: 'e' })], 'e')!
+    expect(against.black).toEqual({
+      before: { rating: 1320, deviation: 0 },
+      after: { rating: 1320, deviation: 0 }
+    })
   })
 
   it('averages accuracy over the moves the engine judged, and counts the errors', () => {
