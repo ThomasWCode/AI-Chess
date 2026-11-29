@@ -152,6 +152,10 @@ describe('where a model believes the pieces are', () => {
     expect(readPlacement('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP')).toBeUndefined()
     expect(readPlacement('rnbqkbnr/pppppppp/9/8/8/8/PPPPPPPP/RNBQKBNR')).toBeUndefined()
     expect(readPlacement('rnbqkbnr/ppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')).toBeUndefined()
+    // Something longer that holds a board is not that board.
+    expect(readPlacement(`FEN: ${start}Q w KQkq - 0 1`)).toBeUndefined()
+    expect(readPlacement('8/8/8/8/8/8/8/8/8')).toBeUndefined()
+    expect(readPlacement(`x${start}`)).toBeUndefined()
   })
 
   it('is compared with the board square by square, and on nothing else', () => {
@@ -169,6 +173,21 @@ describe('where a model believes the pieces are', () => {
     expect(pieceWords('n')).toBe('a black knight')
     expect(pieceWords('K')).toBe('a white king')
     expect(pieceWords(null)).toBe('nothing')
+  })
+
+  it('cannot be asked while its answer is not on the board yet', () => {
+    const blind = model('a')
+    const played = game(blind, blind, undefined, { status: 'running', turn: 'w' }, [{}, {}])
+    expect(whyNoRecall(played, 'w')).toBeNull()
+    expect(whyNoRecall({ ...played, holding: true }, 'w')).toContain('has not been played yet')
+    expect(whyNoRecall({ ...played, holding: true }, 'b')).toBeNull()
+    const pendingIllegal = {
+      color: 'w' as const,
+      moveText: 'Qh5',
+      reason: 'not-legal' as const,
+      attemptNumber: 1
+    }
+    expect(whyNoRecall({ ...played, pendingIllegal }, 'w')).toContain('has not been played yet')
   })
 
   it('can be asked only of a model playing blind that has moved', () => {

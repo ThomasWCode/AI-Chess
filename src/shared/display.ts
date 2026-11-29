@@ -330,10 +330,16 @@ export function soundFor(
 
 /** The board a model described: the last thing in its answer that is the first part of a FEN. */
 export function readPlacement(text: string): string | undefined {
-  const found = text.match(/(?:[pnbrqkPNBRQK1-8]{1,8}\/){7}[pnbrqkPNBRQK1-8]{1,8}/g) ?? []
+  // Whole words only: part of something longer is not what it said.
+  const words = text.match(/[A-Za-z0-9/]+/g) ?? []
   const width = (rank: string): number =>
     [...rank].reduce((sum, letter) => sum + (Number(letter) || 1), 0)
-  return found.reverse().find((placement) => placement.split('/').every((r) => width(r) === 8))
+  return words.reverse().find((word) => {
+    const ranks = word.split('/')
+    return (
+      ranks.length === 8 && ranks.every((r) => /^[pnbrqkPNBRQK1-8]+$/.test(r) && width(r) === 8)
+    )
+  })
 }
 
 export interface SquareDifference {
@@ -377,12 +383,16 @@ export function pieceWords(letter: string | null): string {
 
 /** Why a model cannot be asked where the pieces are, or null when it can. */
 export function whyNoRecall(
-  game: Pick<GameSnapshot, 'moves' | 'white' | 'black'>,
+  game: Pick<GameSnapshot, 'moves' | 'white' | 'black' | 'turn' | 'holding' | 'pendingIllegal'>,
   color: Color
 ): string | null {
   const seat = color === 'w' ? game.white : game.black
   if (!isLlmRoute(seat.spec.route) || (seat.spec.infoLevel ?? 'board') !== 'blind') {
     return 'It is shown the game each turn, so there is nothing to remember.'
+  }
+  // What it has answered is in its conversation already, and not on the board to compare with.
+  if (game.pendingIllegal?.color === color || (game.holding && game.turn === color)) {
+    return 'It has answered, and its move has not been played yet.'
   }
   return game.moves.some((move) => move.color === color && move.source === 'player')
     ? null
